@@ -273,7 +273,7 @@
     <!-- Player config: apiBase points at the main site so this page works on ANY domain -->
     <script>
       window.PLAYER_CONFIG = {
-        apiBase: "https://pw.studyparcham.in",   // all /api/live requests go here regardless of host
+        apiBase: "",   // "" = same-origin -> hits our own /api/live proxy (functions/api/live.js), which then calls pw.studyparcham.in server-side, avoiding browser CORS entirely
         secret: "SP_X_NODE_V2_MASTER_2026xuthuyadav",
         allowedHosts: [],                        // [] = works on any website
         addBatchUrl: "https://pw.studyparcham.in/addbatch",
