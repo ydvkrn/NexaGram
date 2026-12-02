@@ -454,6 +454,126 @@
     if ($("loader")) $("loader").style.display = "none";
   }
 
+  /* ---------- DIRECT SOURCE (vUrl) PLAYBACK ---------- */
+  async function playProvidedStream(rawUrl) {
+    let source;
+    try {
+      source = new URL(rawUrl, location.href);
+    } catch (_) {
+      throw new Error("The supplied video URL is invalid.");
+    }
+    if (source.protocol !== "https:" && source.origin !== location.origin) {
+      throw new Error("The supplied video URL must use HTTPS.");
+    }
+    const sourceUrl = source.href;
+    const path = source.pathname.toLowerCase();
+    mode = "recorded";
+
+    if (path.endsWith(".mpd")) {
+      if (!window.shaka || !shaka.Player.isBrowserSupported()) {
+        throw new Error("DASH playback is not supported in this browser.");
+      }
+      if (!shakaPlayer) {
+        shaka.polyfill.installAll();
+        shakaPlayer = new shaka.Player(video);
+      }
+      const net = shakaPlayer.getNetworkingEngine();
+      net.clearAllRequestFilters();
+      net.clearAllResponseFilters();
+      const directQuery = source.search.slice(1);
+      liveAwsSignature = directQuery;
+      const signatureKeys = ["Expires=", "Signature=", "Policy=", "Key-Pair-Id="];
+      if (directQuery) {
+        net.registerRequestFilter((_type, request) => {
+          const uri = request.uris[0];
+          if (!signatureKeys.some((key) => uri.includes(key))) {
+            request.uris[0] = replaceCloudFrontSignature(uri, directQuery);
+          }
+        });
+      }
+      const retry = { maxAttempts: 5, baseDelay: 500, backoffFactor: 1.5, fuzzFactor: 0.2, timeout: 20000 };
+      shakaPlayer.configure({
+        manifest: { retryParameters: retry },
+        streaming: { bufferingGoal: 25, rebufferingGoal: 3, bufferBehind: 45, retryParameters: retry }
+      });
+      updateStatus("Loading DASH video...");
+      await shakaPlayer.load(sourceUrl);
+      if ($("loader")) $("loader").style.display = "none";
+      const tracks = shakaPlayer.getVariantTracks();
+      availableQualities = [...new Set(tracks.map((t) => t.height))].filter(Boolean).sort((a, b) => b - a);
+      availableQualities.unshift(0);
+      buildQualityMenu();
+      applySavedProgress();
+      video.playbackRate = currentSpeed;
+      video.play().catch(() => {
+        togglePlayUI(false);
+        controls.classList.remove("hidden");
+      });
+      return;
+    }
+
+    if (path.endsWith(".m3u8")) {
+      await loadHlsScriptOnDemand();
+      if (window.Hls && Hls.isSupported()) {
+        hlsPlayer = new Hls({
+          maxBufferLength: 30,
+          maxMaxBufferLength: 60,
+          backBufferLength: 20,
+          enableWorker: true,
+          manifestLoadingMaxRetry: 5,
+          fragLoadingMaxRetry: 5
+        });
+        hlsPlayer.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+          if ($("loader")) $("loader").style.display = "none";
+          const levels = (data?.levels || hlsPlayer.levels || []).map((level, index) => ({
+            index,
+            height: level.height || 0,
+            bitrate: level.bitrate || 0,
+            label: level.height ? level.height + "p" : (level.name || "Q" + (index + 1))
+          }));
+          availableQualities = [{ index: -1, label: "Auto" }, ...levels];
+          buildQualityMenu();
+          applySavedProgress();
+          video.playbackRate = currentSpeed;
+          video.play().catch(() => togglePlayUI(false));
+        });
+        hlsPlayer.on(Hls.Events.ERROR, (_event, data) => {
+          if (!data.fatal) return;
+          const status = data.response?.code || data.networkDetails?.status || "";
+          updateStatus("HLS stream failed" + (status ? " (HTTP " + status + ")" : "") + ": " + (data.details || data.type || "Unknown error"), true);
+          try { hlsPlayer.destroy(); } catch (_) {}
+          hlsPlayer = null;
+        });
+        hlsPlayer.loadSource(sourceUrl);
+        hlsPlayer.attachMedia(video);
+        updateStatus("Loading HLS video...");
+        return;
+      }
+      if (video.canPlayType("application/vnd.apple.mpegurl")) {
+        video.src = sourceUrl;
+        video.addEventListener("loadedmetadata", () => {
+          if ($("loader")) $("loader").style.display = "none";
+          applySavedProgress();
+          video.playbackRate = currentSpeed;
+        }, { once: true });
+        await video.play().catch(() => {});
+        return;
+      }
+      throw new Error("HLS playback is not supported in this browser.");
+    }
+
+    video.src = sourceUrl;
+    video.addEventListener("loadedmetadata", () => {
+      if ($("loader")) $("loader").style.display = "none";
+      applySavedProgress();
+      video.playbackRate = currentSpeed;
+    }, { once: true });
+    video.addEventListener("error", () => {
+      updateStatus("The direct video file could not be loaded.", true);
+    }, { once: true });
+    await video.play().catch(() => {});
+  }
+
   /* ---------- MAIN INIT ---------- */
   async function initPlayerInternal() {
     isStreamFallbackActive = false;
@@ -474,6 +594,18 @@
 
     if (vUrlParam && (vUrlParam.includes("youtube.com") || vUrlParam.includes("youtu.be"))) {
       loadYouTubeIframe(vUrlParam);
+      return;
+    }
+
+    // A supplied vUrl is the known manifest source. Load it before trying
+    // the API / HLS fallback path, as the reference player does.
+    if (vUrlParam) {
+      try {
+        await playProvidedStream(vUrlParam);
+      } catch (error) {
+        console.error("[MSM Study Player] Direct source failed:", error);
+        updateStatus("Direct stream error: " + error.message, true);
+      }
       return;
     }
 
