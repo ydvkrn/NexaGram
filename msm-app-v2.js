@@ -83,7 +83,7 @@
     if (meta) meta.setAttribute('content', t === 'pearl' ? '#eef3fb' : '#070a12');
     const icon = $('theme-toggle-icon');
     const label = $('theme-toggle-label');
-    if (icon) icon.textContent = t === 'pearl' ? '☾' : '☀';
+    if (icon) icon.innerHTML = t === 'pearl' ? '<i class="fas fa-moon"></i>' : '<i class="fas fa-sun"></i>';
     if (label) label.textContent = t === 'pearl' ? 'Obsidian Dark Glass' : 'Pearl Light Glass';
   }
 
