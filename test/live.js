@@ -498,7 +498,7 @@
       });
       // CloudFront may reject playback from a different website Origin via CORS.
       // Reuse the media proxy already used by the recorded API playback path.
-      const playbackUrl = /(^|\\.)cloudfront\\.net$/i.test(source.hostname)
+      const playbackUrl = source.hostname.toLowerCase().endsWith("cloudfront.net")
         ? proxify(sourceUrl)
         : sourceUrl;
       updateStatus("Loading DASH video...");
