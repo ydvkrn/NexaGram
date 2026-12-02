@@ -766,8 +766,15 @@
     let videoUrl = d.video_url || d.url || body.video_url || body.url || "";
     let signedUrl = d.signedUrl || body.signedUrl || "";
 
-    if (/cloudfront\\.net/i.test(videoUrl) || d.drm || body.drm || videoUrl.includes("/drm/")) {
-      await loadStreamFallback("CloudFront / DRM video source");
+    // CloudFront can serve DASH (.mpd) as well as HLS (.m3u8).
+    // /api/fetch is HLS-only, so keep DASH on the Shaka path below.
+    const manifestPath = String(videoUrl).split("?")[0].toLowerCase();
+    const isCloudFront = /cloudfront\\.net/i.test(videoUrl);
+    const isHlsManifest = manifestPath.endsWith(".m3u8");
+    const isDashManifest = manifestPath.endsWith(".mpd");
+
+    if ((isCloudFront && isHlsManifest) || (!isDashManifest && (d.drm || body.drm || videoUrl.includes("/drm/")))) {
+      await loadStreamFallback("CloudFront HLS / DRM video source");
       return;
     }
 
