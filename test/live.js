@@ -83,6 +83,7 @@
   let mode = "live"; // "live" | "recorded"
   let playerInitPromise = null;
   let lastProgressSaveAt = 0;
+  let isStreamFallbackActive = false;
 
   let liveAwsSignature = "";
   let liveCloudFrontDomain = "";
@@ -334,7 +335,11 @@
 
       let body = raw;
       if (raw.encryptedData) {
-        try { body = await decryptResponse(raw.encryptedData, CFG.videoSecret); } catch (_) { body = raw; }
+        try {
+          body = await decryptResponse(raw.encryptedData, CFG.secret);
+        } catch (_) {
+          throw new Error("Could not decrypt Live API response. Check the Live API key configuration.");
+        }
       }
 
       const notLive =
@@ -410,7 +415,11 @@
     }
     let body = raw;
     if (raw.encryptedData) {
-      try { body = await decryptResponse(raw.encryptedData, CFG.secret); } catch (_) { body = raw; }
+      try {
+        body = await decryptResponse(raw.encryptedData, CFG.videoSecret);
+      } catch (_) {
+        throw new Error("Could not decrypt Recorded API response. Check the Recorded API key configuration.");
+      }
     }
     const notFound = res.status === 404 || body.error === "Video source failed" || raw.error === "Video source failed";
     if (notFound) throw new Error("VIDEO_NOT_AVAILABLE");
@@ -447,6 +456,7 @@
 
   /* ---------- MAIN INIT ---------- */
   async function initPlayerInternal() {
+    isStreamFallbackActive = false;
     if (sigRefreshTimer) { clearTimeout(sigRefreshTimer); sigRefreshTimer = null; }
     if (liveUiTimer) { clearInterval(liveUiTimer); liveUiTimer = null; }
     if (stallWatchdogTimer) { clearInterval(stallWatchdogTimer); stallWatchdogTimer = null; }
@@ -625,11 +635,141 @@
     catch (_) { togglePlayUI(false); controls.classList.remove("hidden"); }
   }
 
+  function loadHlsScriptOnDemand() {
+    return new Promise((resolve, reject) => {
+      if (window.Hls) return resolve();
+      const src = "https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js";
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing) {
+        existing.addEventListener("load", () => resolve(), { once: true });
+        existing.addEventListener("error", () => reject(new Error("HLS.js failed to load.")), { once: true });
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = src;
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error("HLS.js failed to load."));
+      document.head.appendChild(script);
+    });
+  }
+
+  async function loadStreamFallback(reason = "") {
+    if (isStreamFallbackActive) return;
+    isStreamFallbackActive = true;
+    console.warn("[MSM Study Player] Using HLS fallback:", reason);
+    updateStatus("Preparing video stream...");
+
+    if (sigRefreshTimer) {
+      clearTimeout(sigRefreshTimer);
+      sigRefreshTimer = null;
+    }
+    if (shakaPlayer) {
+      try { await shakaPlayer.unload(); } catch (_) {}
+    }
+    if (hlsPlayer) {
+      try { hlsPlayer.destroy(); } catch (_) {}
+      hlsPlayer = null;
+    }
+
+    const topicId = params.get("topicId") || "";
+    const fallbackUrl =
+      "/api/fetch?batchId=" + encodeURIComponent(batchId) +
+      "&subjectId=" + encodeURIComponent(subjectId) +
+      "&videoId=" + encodeURIComponent(childId) +
+      "&topicId=" + encodeURIComponent(topicId);
+
+    try {
+      await loadHlsScriptOnDemand();
+
+      if (window.Hls && Hls.isSupported()) {
+        hlsPlayer = new Hls({
+          maxBufferLength: 30,
+          maxMaxBufferLength: 60,
+          backBufferLength: 20,
+          enableWorker: true,
+          manifestLoadingTimeOut: 120000,
+          levelLoadingTimeOut: 120000,
+          fragLoadingTimeOut: 120000,
+          manifestLoadingMaxRetry: 6,
+          fragLoadingMaxRetry: 6
+        });
+
+        hlsPlayer.loadSource(fallbackUrl);
+        hlsPlayer.attachMedia(video);
+
+        let manifestParsed = false;
+        hlsPlayer.on(Hls.Events.MANIFEST_PARSED, (_event, data) => {
+          manifestParsed = true;
+          if ($("loader")) $("loader").style.display = "none";
+
+          const levels = (data?.levels || hlsPlayer.levels || [])
+            .map((level, index) => ({
+              index,
+              height: level.height || 0,
+              bitrate: level.bitrate || 0,
+              label: level.height ? level.height + "p" :
+                (level.name || (level.bitrate ? Math.round(level.bitrate / 1000) + "k" : "Q" + (index + 1)))
+            }))
+            .sort((a, b) => b.height - a.height || b.bitrate - a.bitrate);
+
+          availableQualities = [{ index: -1, label: "Auto" }];
+          const seen = new Set();
+          levels.forEach((level) => {
+            if (!seen.has(level.label)) {
+              seen.add(level.label);
+              availableQualities.push(level);
+            }
+          });
+          buildQualityMenu();
+          applySavedProgress();
+          video.playbackRate = currentSpeed;
+          video.play().catch(() => {
+            togglePlayUI(false);
+            controls.classList.remove("hidden");
+          });
+        });
+
+        hlsPlayer.on(Hls.Events.ERROR, (_event, data) => {
+          if (!data.fatal) return;
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            hlsPlayer.startLoad();
+          } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && manifestParsed) {
+            hlsPlayer.recoverMediaError();
+          } else {
+            const status = data.response?.code || data.networkDetails?.status || "";
+            const detail = data.details || data.type || "Unknown HLS error";
+            updateStatus("Backup stream error" + (status ? " (HTTP " + status + ")" : "") + ": " + detail, true);
+            try { hlsPlayer.destroy(); } catch (_) {}
+            hlsPlayer = null;
+          }
+        });
+      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+        video.src = fallbackUrl;
+        video.addEventListener("loadedmetadata", () => {
+          if ($("loader")) $("loader").style.display = "none";
+          applySavedProgress();
+          video.playbackRate = currentSpeed;
+        }, { once: true });
+        video.play().catch(() => togglePlayUI(false));
+      } else {
+        throw new Error("This browser does not support HLS playback.");
+      }
+    } catch (error) {
+      updateStatus("Could not start backup stream: " + error.message, true);
+    }
+  }
+
   /* ---------- PLAY: RECORDED MODE ---------- */
   async function playRecorded(body) {
     const d = body.data || body;
     let videoUrl = d.video_url || d.url || body.video_url || body.url || "";
     let signedUrl = d.signedUrl || body.signedUrl || "";
+
+    if (/cloudfront\\.net/i.test(videoUrl) || d.drm || body.drm || videoUrl.includes("/drm/")) {
+      await loadStreamFallback("CloudFront / DRM video source");
+      return;
+    }
 
     if (videoUrl.includes("youtube.com") || videoUrl.includes("youtu.be")) {
       loadYouTubeIframe(videoUrl);
@@ -645,7 +785,7 @@
     if (signedUrl && !signedUrl.startsWith("?")) signedUrl = "?" + signedUrl;
     liveAwsSignature = signedUrl;
 
-    const manifestUrl = basePath.replace(/\.[^/.]+$/, ".m3u8") + liveAwsSignature;
+    const manifestUrl = basePath + liveAwsSignature;
     const finalUrl = proxify(manifestUrl);
 
     if (window.shaka && shaka.Player.isBrowserSupported()) {
@@ -998,8 +1138,9 @@
     menu.innerHTML = "";
     const current = $("quality-val-display") ? $("quality-val-display").innerText : "Auto";
     availableQualities.forEach((q) => {
-      const label = q === 0 ? "Auto" : q + "p";
-      const selected = label === current || (current === "Auto" && q === 0);
+      const isLevel = typeof q === "object" && q !== null;
+      const label = isLevel ? q.label : (q === 0 ? "Auto" : q + "p");
+      const selected = label === current || (current === "Auto" && (q === 0 || q.index === -1));
       const item = document.createElement("div");
       item.className = "float-item " + (selected ? "selected" : "");
       item.innerHTML = `<span>${label}</span> <i class="fas fa-check check-icon"></i>`;
@@ -1008,6 +1149,15 @@
     });
   }
   function setQuality(q) {
+    if (hlsPlayer) {
+      const isLevel = typeof q === "object" && q !== null;
+      const levelIndex = isLevel ? q.index : (q === 0 ? -1 : hlsPlayer.levels.findIndex((level) => level.height === q));
+      hlsPlayer.currentLevel = levelIndex;
+      if ($("quality-val-display")) $("quality-val-display").innerText = isLevel ? q.label : (q === 0 ? "Auto" : q + "p");
+      buildQualityMenu();
+      setTimeout(toggleSettings, 150);
+      return;
+    }
     if (!shakaPlayer) return;
     if (q === 0) { shakaPlayer.configure({ abr: { enabled: true } }); if ($("quality-val-display")) $("quality-val-display").innerText = "Auto"; }
     else {
