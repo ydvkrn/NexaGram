@@ -12,7 +12,7 @@
   const CFG = Object.assign({
     apiBase: "",                                   // "" = same origin (recommended: proxy via Pages Functions)
     secret: "SP_X_NODE_V2_MASTER_2026xuthuyadav", // Live API signing key
-    videoSecret: "",                                // Optional separate recorded API key; falls back to secret
+    videoSecret: "SP_X_NODE_V2_MASTER_2026xuthuxmadman", // Recorded /api/video signing key
     proxyBase: "https://proxy.studyparcham.in/",    // used to build recorded-video CDN URLs
     allowedHosts: [],                               // [] = works on any website
     addBatchUrl: "https://verify.btfcompany1.workers.dev/addbatch",
@@ -413,9 +413,8 @@
 
   /* ---------- API: RECORDED VIDEO ---------- */
   async function fetchVideoApiData() {
-    const signingSecret = CFG.videoSecret || CFG.secret;
-    if (!signingSecret) throw new Error("Recorded API signing key is not configured.");
-    const headers = await authHeaders(signingSecret);
+    if (!CFG.videoSecret) throw new Error("Recorded API signing key is not configured.");
+    const headers = await authHeaders(CFG.videoSecret);
     const url =
       `${CFG.apiBase}/api/video/?batchId=${encodeURIComponent(batchId)}` +
       `&contentId=${encodeURIComponent(childId)}&subjectId=${encodeURIComponent(subjectId)}` +
