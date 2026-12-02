@@ -420,7 +420,7 @@
       const saved = state.favKeySet.has(favKey);
       const prog = getBatchProgressStats(batch.id);
       const art = batch.image
-        ? `<img src="${escapeHtml(batch.image)}" alt="${escapeHtml(batch.name)}" loading="lazy" decoding="async" width="640" height="360" onerror="this.remove()">`
+        ? `<img src="${escapeHtml(batch.image)}" alt="${escapeHtml(batch.name)}" loading="lazy" decoding="async" width="640" height="360" onload="this.classList.toggle(\'portrait\', this.naturalHeight > this.naturalWidth)" onerror="this.remove()">`
         : '';
       const progressHtml = prog.watched > 0
         ? `<div class="course-progress">
