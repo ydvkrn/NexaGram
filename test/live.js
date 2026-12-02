@@ -80,6 +80,8 @@
   let notesPdfUrl = null;
   let isDragging = false;
   let mode = "live"; // "live" | "recorded"
+  let playerInitPromise = null;
+  let lastProgressSaveAt = 0;
 
   let liveAwsSignature = "";
   let liveCloudFrontDomain = "";
@@ -315,7 +317,13 @@
 
       if (res.status === 202) {
         if (!isRefresh) updateStatus(`Connecting securely... (${attempt}/${maxAttempts})`);
-        if (attempt < maxAttempts) await sleep(1200);
+        if (attempt < maxAttempts) await sleep(700);
+        continue;
+      }
+
+      if ([408, 429, 500, 502, 503, 504].includes(res.status) && attempt < maxAttempts) {
+        if (!isRefresh) updateStatus(`Reconnecting... (${attempt}/${maxAttempts})`);
+        await sleep(Math.min(1600, 350 * attempt));
         continue;
       }
 
@@ -438,8 +446,19 @@
   }
 
   /* ---------- MAIN INIT ---------- */
-  async function initPlayer() {
+  async function initPlayerInternal() {
+    if (sigRefreshTimer) { clearTimeout(sigRefreshTimer); sigRefreshTimer = null; }
+    if (liveUiTimer) { clearInterval(liveUiTimer); liveUiTimer = null; }
+    if (stallWatchdogTimer) { clearInterval(stallWatchdogTimer); stallWatchdogTimer = null; }
+
+    if (shakaPlayer) {
+      try { await shakaPlayer.unload(); } catch (_) {}
+    }
     if (hlsPlayer) { try { hlsPlayer.destroy(); } catch (_) {} hlsPlayer = null; }
+    if (video) {
+      try { video.pause(); video.removeAttribute("src"); video.load(); } catch (_) {}
+    }
+
     const loader = $("loader");
     if (loader) loader.style.background = "#000";
 
@@ -478,6 +497,14 @@
       if (err.message === "VIDEO_NOT_AVAILABLE") showAddBatchPopup();
       else updateStatus("Error: " + err.message, true);
     }
+  }
+
+  function initPlayer() {
+    if (playerInitPromise) return playerInitPromise;
+    playerInitPromise = initPlayerInternal().finally(() => {
+      playerInitPromise = null;
+    });
+    return playerInitPromise;
   }
 
   /* ---------- PLAY: LIVE MODE ---------- */
@@ -635,10 +662,26 @@
         }
       });
 
+      const recordedRetry = {
+        maxAttempts: 6,
+        baseDelay: 500,
+        backoffFactor: 1.5,
+        fuzzFactor: 0.2,
+        timeout: 15000
+      };
       shakaPlayer.configure({
         drm: { clearKeys: {} },
-        manifest: { disableVideo: false, retryParameters: { maxAttempts: 8, baseDelay: 1000, backoffFactor: 1.25 } },
-        streaming: { bufferingGoal: 300, rebufferingGoal: 2, bufferBehind: 30, jumpLargeGaps: true, retryParameters: { maxAttempts: 8, baseDelay: 1000, backoffFactor: 1.25 } }
+        manifest: { disableVideo: false, retryParameters: recordedRetry },
+        streaming: {
+          bufferingGoal: 25,
+          rebufferingGoal: 3,
+          bufferBehind: 45,
+          jumpLargeGaps: true,
+          stallEnabled: true,
+          stallThreshold: 2,
+          stallSkip: 0.5,
+          retryParameters: recordedRetry
+        }
       });
 
       updateStatus("Buffering...");
@@ -707,7 +750,11 @@
     if (d > 0) {
       const pct = (t / d) * 100;
       if (progressFill) progressFill.style.width = pct + "%";
-      if (Math.floor(t) % 2 === 0) saveProgress(childId, t, pct);
+      const now = Date.now();
+      if (now - lastProgressSaveAt >= 5000) {
+        lastProgressSaveAt = now;
+        saveProgress(childId, t, pct);
+      }
     }
     if (video.buffered && video.buffered.length > 0 && bufferFill && d > 0) {
       const bEnd = video.buffered.end(video.buffered.length - 1);
