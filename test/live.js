@@ -12,7 +12,7 @@
   const CFG = Object.assign({
     apiBase: "",                                   // "" = same origin (recommended: proxy via Pages Functions)
     secret: "SP_X_NODE_V2_MASTER_2026xuthuyadav", // Live API signing key
-    videoSecret: "SP_X_NODE_V2_MASTER_2026xuthuxmadman", // Recorded /api/video signing key
+    videoSecret: "",                                // Optional separate recorded API key; falls back to secret
     proxyBase: "https://proxy.studyparcham.in/",    // used to build recorded-video CDN URLs
     allowedHosts: [],                               // [] = works on any website
     addBatchUrl: "https://verify.btfcompany1.workers.dev/addbatch",
@@ -45,7 +45,7 @@
   const batchId = params.get("batchId") || "";
   const subjectId = params.get("subjectId") || "ABC";
   const schId = params.get("schId") || params.get("videoId") || params.get("liveId") || "";
-  const liveId = params.get("liveId") || params.get("schId") || "";
+  const liveId = params.get("liveId") || (params.has("lectureId") ? "" : schId);
   const childId = params.get("lectureId") || schId;
   const tagId = params.get("tagId") || "";
   const titleParam = params.get("title") || "Class";
@@ -317,8 +317,10 @@
       try {
         const headers = await authHeaders();
         const url =
-          `${CFG.apiBase}/api/live/?video_id=${encodeURIComponent(liveId || schId)}` +
-          `&batch_id=${encodeURIComponent(batchId)}&subject_id=${encodeURIComponent(subjectId)}` +
+          `${CFG.apiBase}/api/live?videoId=${encodeURIComponent(schId)}` +
+          `&batchId=${encodeURIComponent(batchId)}&subjectId=${encodeURIComponent(subjectId)}` +
+          `&liveId=${encodeURIComponent(liveId || schId)}` +
+          (tagId ? `&tagId=${encodeURIComponent(tagId)}` : "") +
           (isRefresh ? `&_t=${Date.now()}` : "");
 
         res = await fetch(url, { headers, signal: ctrl.signal });
@@ -411,8 +413,9 @@
 
   /* ---------- API: RECORDED VIDEO ---------- */
   async function fetchVideoApiData() {
-    if (!CFG.videoSecret) throw new Error("Recorded API signing key is not configured.");
-    const headers = await authHeaders(CFG.videoSecret);
+    const signingSecret = CFG.videoSecret || CFG.secret;
+    if (!signingSecret) throw new Error("Recorded API signing key is not configured.");
+    const headers = await authHeaders(signingSecret);
     const url =
       `${CFG.apiBase}/api/video/?batchId=${encodeURIComponent(batchId)}` +
       `&contentId=${encodeURIComponent(childId)}&subjectId=${encodeURIComponent(subjectId)}` +
@@ -530,7 +533,13 @@
       liveAwsSignature = directQuery;
       const isCloudFront = source.hostname === "cloudfront.net" || source.hostname.endsWith(".cloudfront.net");
       const proxyHost = new URL(CFG.proxyBase).hostname.toLowerCase();
-      const playbackUrl = isCloudFront ? proxify(sourceUrl) : sourceUrl;
+      let proxyManifestUrl = sourceUrl;
+      if (isCloudFront && path.endsWith(".mpd")) {
+        const mappedManifest = new URL(sourceUrl);
+        mappedManifest.pathname = mappedManifest.pathname.replace(/\\.mpd$/i, ".m3u8");
+        proxyManifestUrl = mappedManifest.href;
+      }
+      const playbackUrl = isCloudFront ? proxify(proxyManifestUrl) : sourceUrl;
 
       if (isCloudFront) {
         if (!hasCloudFrontSignature(sourceUrl)) {
