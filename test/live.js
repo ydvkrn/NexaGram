@@ -268,10 +268,27 @@
   }
   function replaceCloudFrontSignature(url, sig) {
     if (!sig) return url;
-    const clean = sig.replace(/^[?&]/, "");
-    let base = url.replace(/([?&])(Signature|Key-Pair-Id|Policy|Expires)=[^&]*/gi, "$1")
-      .replace(/&&+/g, "&").replace(/\?&/, "?").replace(/[?&]+$/, "");
-    return base + (base.includes("?") ? "&" : "?") + clean;
+    try {
+      let clean = String(sig).trim().replace(/^[?&]+/, "");
+      if (/^https?:\/\//i.test(clean)) clean = new URL(clean).search.slice(1);
+      const target = new URL(url, location.href);
+      const auth = new URLSearchParams(clean);
+      for (const [key, value] of auth.entries()) target.searchParams.set(key, value);
+      return target.href;
+    } catch (_) {
+      return url;
+    }
+  }
+
+  function hasCloudFrontSignature(url) {
+    try {
+      const query = new URL(url, location.href).searchParams;
+      return query.has("Key-Pair-Id") &&
+        query.has("Signature") &&
+        (query.has("Policy") || query.has("Expires"));
+    } catch (_) {
+      return false;
+    }
   }
   function scheduleSignatureRefresh(apiData, sig = liveAwsSignature) {
     if (sigRefreshTimer) clearTimeout(sigRefreshTimer);
@@ -413,6 +430,35 @@
       const contentType = res.headers.get("content-type") || "unknown content type";
       throw new Error(`Recorded video API returned ${contentType} instead of JSON (HTTP ${res.status}). Check the /api/video/ Pages Function and upstream response.`);
     }
+    // Some aggregator failures still include API2's tested CloudFront MPD.
+    // Its verifier may label DASH as an HLS/M3U8 verification failure even
+    // though API2 returned HTTP 200. Prefer that signed MPD through the
+    // configured media proxy, instead of sending it to the HLS-only fallback.
+    if (raw.api === 0 && raw.debug_errors) {
+      const testedUrl = raw.debug_errors?.api2?.tested_url || "";
+      if (testedUrl) {
+        let tested;
+        try { tested = new URL(testedUrl); } catch (_) {}
+        const isCloudFrontDash = tested &&
+          (tested.hostname === "cloudfront.net" || tested.hostname.endsWith(".cloudfront.net")) &&
+          tested.pathname.toLowerCase().endsWith(".mpd");
+        if (isCloudFrontDash && hasCloudFrontSignature(tested.href)) {
+          const expiry = getSignatureExpiryMs(tested.search.slice(1));
+          if (!expiry || Date.now() < expiry) {
+            return {
+              success: true,
+              data: { url: tested.href, video_url: tested.href, urlType: "DASH", videoContainer: "DASH", cdnType: "Cloudfront" },
+              _recoveredFromVerifier: true
+            };
+          }
+          throw new Error("The API returned an expired CloudFront MPD signature. Fetch a fresh stream URL and retry.");
+        }
+      }
+      const api1 = raw.debug_errors?.api1?.reason || (raw.debug_errors?.api1?.status ? "HTTP " + raw.debug_errors.api1.status : "unavailable");
+      const api2 = raw.debug_errors?.api2?.reason || (raw.debug_errors?.api2?.status ? "HTTP " + raw.debug_errors.api2.status : "unavailable");
+      throw new Error("Recorded API failed. API1: " + api1 + ". API2: " + api2 + ".");
+    }
+
     let body = raw;
     if (raw.encryptedData) {
       try {
@@ -482,22 +528,46 @@
       net.clearAllResponseFilters();
       const directQuery = source.search.slice(1);
       liveAwsSignature = directQuery;
-      const signatureKeys = ["Expires=", "Signature=", "Policy=", "Key-Pair-Id="];
-      if (directQuery) {
-        net.registerRequestFilter((_type, request) => {
-          const uri = request.uris[0];
-          if (!signatureKeys.some((key) => uri.includes(key))) {
-            request.uris[0] = replaceCloudFrontSignature(uri, directQuery);
-          }
-        });
+      const isCloudFront = source.hostname === "cloudfront.net" || source.hostname.endsWith(".cloudfront.net");
+      const proxyHost = new URL(CFG.proxyBase).hostname.toLowerCase();
+      const playbackUrl = isCloudFront ? proxify(sourceUrl) : sourceUrl;
+
+      if (isCloudFront) {
+        if (!hasCloudFrontSignature(sourceUrl)) {
+          throw new Error("CloudFront DASH URL is missing Key-Pair-Id/Signature/Policy.");
+        }
+        if (isSignatureExpired(directQuery)) {
+          throw new Error("CloudFront DASH signature has expired. Fetch a fresh stream URL.");
+        }
       }
+
+      // Shaka parses DASH. Route the MPD and its CloudFront segment requests
+      // through proxy.studyparcham.in, preserving the full signed query on
+      // every request (including relative segment URLs).
+      net.registerRequestFilter((_type, request) => {
+        let requested;
+        try { requested = new URL(request.uris[0], playbackUrl); } catch (_) { return; }
+        const host = requested.hostname.toLowerCase();
+        const isProxyRequest = host === proxyHost;
+        const isCloudFrontRequest = host === "cloudfront.net" || host.endsWith(".cloudfront.net");
+        if (!isProxyRequest && !isCloudFrontRequest) return;
+        if (isCloudFrontRequest) {
+          try { requested = new URL(proxify(requested.href)); } catch (_) { return; }
+        }
+        if (directQuery) {
+          const auth = new URLSearchParams(directQuery);
+          for (const [key, value] of auth.entries()) requested.searchParams.set(key, value);
+        }
+        request.uris[0] = requested.href;
+      });
+
       const retry = { maxAttempts: 5, baseDelay: 500, backoffFactor: 1.5, fuzzFactor: 0.2, timeout: 20000 };
       shakaPlayer.configure({
         manifest: { retryParameters: retry },
         streaming: { bufferingGoal: 25, rebufferingGoal: 3, bufferBehind: 45, retryParameters: retry }
       });
-      updateStatus("Loading DASH video...");
-      await shakaPlayer.load(sourceUrl);
+      updateStatus("Loading DASH through media proxy...");
+      await shakaPlayer.load(playbackUrl);
       if ($("loader")) $("loader").style.display = "none";
       const tracks = shakaPlayer.getVariantTracks();
       availableQualities = [...new Set(tracks.map((t) => t.height))].filter(Boolean).sort((a, b) => b - a);
@@ -597,16 +667,35 @@
       return;
     }
 
-    // A supplied vUrl is the known manifest source. Load it before trying
-    // the API / HLS fallback path, as the reference player does.
+    // Use a supplied URL first. If a CloudFront MPD is unsigned, expired,
+    // or rejected by the media proxy, fall through to the Recorded API so
+    // it can provide a fresh signed URL.
     if (vUrlParam) {
+      let suppliedCloudFrontDash = false;
+      let suppliedNeedsRefresh = false;
       try {
-        await playProvidedStream(vUrlParam);
-      } catch (error) {
-        console.error("[MSM Study Player] Direct source failed:", error);
-        updateStatus("Direct stream error: " + error.message, true);
+        const supplied = new URL(vUrlParam, location.href);
+        suppliedCloudFrontDash =
+          (supplied.hostname === "cloudfront.net" || supplied.hostname.endsWith(".cloudfront.net")) &&
+          supplied.pathname.toLowerCase().endsWith(".mpd");
+        suppliedNeedsRefresh = suppliedCloudFrontDash &&
+          (!hasCloudFrontSignature(supplied.href) || isSignatureExpired(supplied.search.slice(1)));
+      } catch (_) {}
+
+      if (!suppliedNeedsRefresh) {
+        try {
+          await playProvidedStream(vUrlParam);
+          return;
+        } catch (error) {
+          console.error("[MSM Study Player] Supplied stream failed:", error);
+          if (!suppliedCloudFrontDash) {
+            updateStatus("Direct stream error: " + (error?.message || "Unknown error"), true);
+            return;
+          }
+        }
+      } else {
+        console.warn("[MSM Study Player] Supplied CloudFront MPD is unsigned/expired; requesting a fresh Recorded API URL.");
       }
-      return;
     }
 
     if (!batchId || !(schId || childId)) {
@@ -911,14 +1000,21 @@
     let videoUrl = d.video_url || d.url || body.video_url || body.url || "";
     let signedUrl = d.signedUrl || body.signedUrl || "";
 
-    // Match the supplied working player: CloudFront/DRM sources use the
-    // authenticated backup API route. The Pages Function forwards this to
-    // the Worker reverse proxy; the source URL and signatures stay upstream.
     const isCloudFront = /cloudfront\.net/i.test(videoUrl);
-    const requiresBackup = isCloudFront || Boolean(d.drm || body.drm || videoUrl.includes("/drm/"));
+    const isDashManifest = String(videoUrl).split("?")[0].toLowerCase().endsWith(".mpd");
+    const isDrm = Boolean(d.drm || body.drm || videoUrl.includes("/drm/"));
 
+    // CloudFront DASH is not HLS: keep .mpd on Shaka via the media proxy.
+    // If the API returns its signature separately, merge it into the URL.
+    if (isCloudFront && isDashManifest && !isDrm) {
+      const dashUrl = signedUrl ? replaceCloudFrontSignature(videoUrl, signedUrl) : videoUrl;
+      await playProvidedStream(dashUrl);
+      return;
+    }
+
+    const requiresBackup = isCloudFront || isDrm;
     if (requiresBackup) {
-      await loadStreamFallback("CloudFront / DRM source");
+      await loadStreamFallback("CloudFront HLS / DRM source");
       return;
     }
 
