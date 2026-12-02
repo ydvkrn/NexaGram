@@ -536,7 +536,7 @@
       let proxyManifestUrl = sourceUrl;
       if (isCloudFront && path.endsWith(".mpd")) {
         const mappedManifest = new URL(sourceUrl);
-        mappedManifest.pathname = mappedManifest.pathname.replace(/\\.mpd$/i, ".m3u8");
+        mappedManifest.pathname = mappedManifest.pathname.replace(/\.mpd$/i, ".m3u8");
         proxyManifestUrl = mappedManifest.href;
       }
       const playbackUrl = isCloudFront ? proxify(proxyManifestUrl) : sourceUrl;
