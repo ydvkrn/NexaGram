@@ -17,7 +17,7 @@ Do not put `main.ico` inside `test/`; the page expects it at the repository root
 ## What the dashboard currently does
 
 - Uses the title and branding **MSM Study**.
-- Reads the course catalogue from `/data/allbatches.json`, `/data/batcha.json`, and `/api/batches`, matching the paths and field variants in the old dashboard.
+- Reads the course catalogue from your Worker URL `https://verify.btfcompany1.workers.dev/data/allbatches.json` through the same-origin `/api/catalog` Pages Function. The loader accepts arrays and nested `batches`, `data`, `items`, `courses`, `result`, and `results` lists.
 - Uses the existing action names for dynamic course data: `pw_btch_dtl`, `pw_tdy_sch`, `pw_sub_topics`, `pw_sch_cntnt`, `pw_v2_list`, and `pw_dpp_lst`.
 - Opens the unified player at `/test/player.html` and passes `videoId`, `lectureId`, `batchId`, `subjectId`, `liveId`, `tagId`, and `title` as appropriate.
 - The dashboard itself does not load the old `gatekeeper.js`, `blockon.js`, Firebase login, or key-verification UI.
@@ -28,7 +28,7 @@ The supplied ZIP only contains `functions/api/live.js`, which maps to `/api/live
 
 Therefore:
 
-- The dashboard shell and static course catalogue can run independently when the catalogue JSON files are present.
+- The dashboard shell and public course catalogue run independently through `/api/catalog`, which fetches the catalogue from the Worker server-side.
 - Subject/chapter/schedule/content loading needs the existing `/api/data` backend to be deployed.
 - Live playback needs the provided `/api/live` Function and the upstream service to accept the request.
 - Recorded playback needs the proper `/api/video/` backend; this package does not invent or proxy that missing backend.
@@ -45,7 +45,7 @@ The current dashboard has no frontend gatekeeper flow. That does not alter acces
 
 The supplied player implementation contains a client-side signing value in its JavaScript. This bundle keeps the existing request protocol intact so it does not silently break the supplied player, but a value shipped to the browser should be treated as exposed. Rotate it and move signing/decryption to a server-side Function before treating this as production-secure. This dashboard does not add a login screen or the previous frontend gatekeeper; it also does not bypass access rules enforced by the upstream API.
 
-The original ZIP did not include the `/data/` catalogue JSON files either. If those files already exist in your actual GitHub repository, keep them at those same paths; otherwise add your own catalogue files before expecting course cards to appear.
+The dashboard no longer expects `/data/allbatches.json`, `/data/batcha.json`, or `/api/batches` in this Pages repository. It requests `/api/catalog`, which proxies the public catalogue from the Worker URL above.
 
 ### Static catalogue JSON shape
 
