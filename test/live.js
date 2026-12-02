@@ -388,8 +388,18 @@
       `&contentId=${encodeURIComponent(childId)}&subjectId=${encodeURIComponent(subjectId)}` +
       `&video_id=${encodeURIComponent(childId)}&subject_id=${encodeURIComponent(subjectId)}` +
       `&batch_id=${encodeURIComponent(batchId)}`;
-    const res = await fetch(url, { headers });
-    const raw = await res.json();
+    const res = await fetch(url, {
+      headers: { ...headers, "Accept": "application/json" },
+      cache: "no-store"
+    });
+    const responseText = await res.text();
+    let raw;
+    try {
+      raw = JSON.parse(responseText);
+    } catch (_) {
+      const contentType = res.headers.get("content-type") || "unknown content type";
+      throw new Error(`Recorded video API returned ${contentType} instead of JSON (HTTP ${res.status}). Check the /api/video/ Pages Function and upstream response.`);
+    }
     let body = raw;
     if (raw.encryptedData) {
       try { body = await decryptResponse(raw.encryptedData, CFG.secret); } catch (_) { body = raw; }
