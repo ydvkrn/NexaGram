@@ -6,7 +6,7 @@
 // cross-origin request, so CORS does not apply to it. We then return
 // the response to the browser as if it came from our own domain.
 
-const UPSTREAM = "https://pw.studyparcham.in/api/live";
+const UPSTREAM = "https://verify.btfcompany1.workers.dev/api/live/";
 
 export async function onRequest(context) {
   const { request } = context;
