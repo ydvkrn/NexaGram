@@ -153,7 +153,7 @@
     } catch (error) {
       state.subjects = [];
       $('stat-subjects').textContent = '—';
-      setPanelMessage('subject-list', `${error.message}. The /api/data backend route is not available in the supplied project, so live subject data cannot load yet.`, true);
+      setPanelMessage('subject-list', `${error.message}. The Worker API request for subject data failed.`, true);
     }
   }
 
@@ -224,7 +224,7 @@
       const entries = Array.isArray(response?.data) ? response.data : extractArray(response);
       targets.forEach((id) => renderLiveEntries(entries, id));
     } catch (error) {
-      targets.forEach((id) => setPanelMessage(id, `${error.message}. The /api/data backend route is needed for schedule data.`, true));
+      targets.forEach((id) => setPanelMessage(id, `${error.message}. The Worker API schedule request failed.`, true));
       $('stat-live').textContent = '—';
     }
   }
@@ -267,7 +267,7 @@
       }
       $('chapter-list').innerHTML = all.map((chapter, index) => `<button class="chapter-item" data-open-topic="${escapeHtml(chapter._id)}"><span class="subject-icon">${String(index + 1).padStart(2, '0')}</span><span><strong>${escapeHtml(chapter.name || 'Untitled chapter')}</strong><small>${Number(chapter.videos ?? chapter.lectureVideos ?? 0)} videos · ${Number(chapter.notes ?? 0)} notes · ${Number(chapter.exercises ?? 0)} practice items</small></span><span class="chev">›</span></button>`).join('');
     } catch (error) {
-      setPanelMessage('chapter-list', `${error.message}. Chapter lists require the /api/data backend route.`, true);
+      setPanelMessage('chapter-list', `${error.message}. The Worker API chapter request failed.`, true);
     }
   }
 
@@ -341,7 +341,7 @@
       if (nodes.length >= 20 && added > 0) $('content-more-wrap').classList.remove('hidden');
       if (!nodes.length || added === 0 || nodes.length < 20) $('content-more-wrap').classList.add('hidden');
     } catch (error) {
-      if (!append) setPanelMessage('content-list', `${error.message}. Content endpoints are called through /api/data; that backend route is not included in the supplied Functions folder.`, true);
+      if (!append) setPanelMessage('content-list', `${error.message}. The Worker API content request failed.`, true);
       else showToast(`Could not load the next page: ${error.message}`);
     } finally {
       $('content-more').disabled = false;
