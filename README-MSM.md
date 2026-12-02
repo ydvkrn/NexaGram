@@ -1,65 +1,65 @@
 # MSM Study dashboard
 
-This is a new lightweight, responsive MSM Study dashboard built around the data flow found in the supplied `ffffffff.txt` dashboard and the supplied `NexaGram-main.zip` player project.
+This package is a responsive MSM Study dashboard using the supplied player and the Worker URL provided in chat.
 
-## Put these files in the GitHub repository root
+## Files to place in the GitHub / Cloudflare Pages project root
 
 - `index.html`
-- `app.js`
-- `core.js`
-- `main.ico` — MSM Study favicon, already committed in the repository root.
+- `msm-app-v2.js`
+- `msm-core-v2.js`
+- `_headers`
+- `main.ico` — add your own icon here (root level)
+- `functions/api/catalog.js`
+- `functions/api/data.js`
 - `functions/api/live.js`
+- `functions/api/video.js`
 - `test/player.html`
 - `test/live.js`
 
-Do not put `main.ico` inside `test/`; the page expects it at the repository root.
+Keep the `functions` and `test` folders in their shown locations. Do not flatten their contents.
 
-## What the dashboard currently does
+## Worker connection
 
-- Uses the title and branding **MSM Study**.
-- Reads the course catalogue from your Worker URL `https://verify.btfcompany1.workers.dev/data/allbatches.json` through the same-origin `/api/catalog` Pages Function. The loader accepts arrays and nested `batches`, `data`, `items`, `courses`, `result`, and `results` lists.
-- Uses the existing action names for dynamic course data: `pw_btch_dtl`, `pw_tdy_sch`, `pw_sub_topics`, `pw_sch_cntnt`, `pw_v2_list`, and `pw_dpp_lst`.
-- Opens the unified player at `/test/player.html` and passes `videoId`, `lectureId`, `batchId`, `subjectId`, `liveId`, `tagId`, and `title` as appropriate.
-- The dashboard itself does not load the old `gatekeeper.js`, `blockon.js`, Firebase login, or key-verification UI.
+The dashboard uses the supplied Worker:
 
-## Important backend dependencies
+- Course list source: `https://verify.btfcompany1.workers.dev/data/allbatches.json`
+- Action API expected by the existing `ParchamCore` contract: `https://verify.btfcompany1.workers.dev/api/data`
+- Recorded-video route expected by the supplied player: `https://verify.btfcompany1.workers.dev/api/video/`
 
-The project includes these Pages Functions:
+The browser calls same-origin Pages routes instead:
 
-- `functions/api/catalog.js` maps to `/api/catalog` and fetches the public catalogue from `https://verify.btfcompany1.workers.dev/data/allbatches.json`.
-- `functions/api/data.js` maps to `/api/data` and forwards the existing JSON action payload from `core.js` to the Worker root at `https://verify.btfcompany1.workers.dev/`. It preserves the `action`, `params`, `method`, and `payload` fields.
-- `functions/api/live.js` maps to `/api/live` and forwards signed live requests through `https://verify.btfcompany1.workers.dev`.
-- `functions/api/video/index.js` maps to `/api/video` and forwards signed recorded-video requests through the same Worker.
-- `functions/api/fetch.js` maps to `/api/fetch` and forwards fallback requests (including `contentId`) through `https://verify.btfcompany1.workers.dev`. CloudFront/DRM playback uses this backup API route, matching the supplied reference player.
+- `/api/catalog` fetches the Worker course JSON server-side.
+- `/api/data` forwards the existing `{ action, params, method, payload }` JSON body to the Worker.
+- `/api/video` forwards the player's query parameters and `x-sp-time` / `x-sp-signature` headers to the Worker's `/api/video/` route.
+- `/api/live` remains the supplied local Pages Function and uses the existing live-player flow.
 
-Subject, chapter, schedule, notes, and content data depend on the Worker accepting the requested action names and returning the expected JSON response. The proxy route is present, but each action still needs verification against the deployed Worker.
+This same-origin proxy design avoids depending on CORS headers from `workers.dev`. The Worker must actually implement the `/api/data` and `/api/video/` routes for those functions to return useful data. The course catalogue path was provided directly; the Worker API routes were inferred from the existing frontend's current API contract and still need live deployment verification.
 
-The `/api/live`, `/api/video`, `/api/fetch`, `/api/data`, and `/api/catalog` Pages Functions all route upstream API traffic through `https://verify.btfcompany1.workers.dev`; the Worker is the reverse-proxy hop to the upstream service. The standalone `testing.html` stream test also calls the Worker URL for `/api/stream`. The separate `proxy.studyparcham.in` setting in the player is only for CDN media requests, not the `pw.studyparcham.in` API origin.
+## Player parameter handling
 
-## Deploy notes
+- Live and live replay use `/test/player.html` with `videoId`, `batchId`, `subjectId`, `liveId`, `tagId`, and `title` when available.
+- Recorded lectures use `/test/player.html` with `videoId`, `lectureId`, `batchId`, `subjectId`, `tagId`, and `title`.
+- The player keeps its existing `test/live.js` logic. Live playback uses `/api/live`; recorded playback uses `/api/video` through the new Worker proxy.
 
-Deploy this as the root of the same Cloudflare Pages project that contains the Functions directory. Cloudflare Pages routes `functions/api/live.js` to `/api/live`; the deployed `functions/api/data.js` and `functions/api/video.js` routes must be added separately once their intended, authorized backend implementation is available.
+## Authentication and access rules
 
-The current dashboard has no frontend gatekeeper flow. That does not alter access rules enforced by an upstream service. Keep any upstream credentials and signing secrets out of public client-side files; set server secrets using the deployment platform's secret/environment-variable facility when you implement the backend.
+The new dashboard does not include the old frontend login/key gatekeeper UI. It does not remove or bypass authorization enforced by the Worker or upstream services. If the Worker requires a valid session or entitlement, its response will still enforce that.
 
-## Existing player security note
+## Deploy / test
 
-The supplied player implementation contains a client-side signing value in its JavaScript. This bundle keeps the existing request protocol intact so it does not silently break the supplied player, but a value shipped to the browser should be treated as exposed. Rotate it and move signing/decryption to a server-side Function before treating this as production-secure. This dashboard does not add a login screen or the previous frontend gatekeeper; it also does not bypass access rules enforced by the upstream API.
+1. Upload the ZIP contents to the root of the same Cloudflare Pages project.
+2. Add `main.ico` to the repository root.
+3. Deploy with Pages Functions enabled.
+4. Open `/api/catalog` on the deployed site. It should return the Worker's course JSON, not the Pages 404 HTML page.
+5. Open the dashboard and confirm course cards appear.
+6. Open a course. Subject/schedule calls should reach `/api/data` and be forwarded to the Worker.
+7. Test a live session and a recorded lecture separately. Live uses `/api/live`; recorded requires the Worker `/api/video/` route.
 
-The dashboard no longer expects `/data/allbatches.json`, `/data/batcha.json`, or `/api/batches` in this Pages repository. It requests `/api/catalog`, which proxies the public catalogue from the Worker URL above.
+If `/api/catalog` returns 502, Pages could not reach the Worker. If it returns 200 but the dashboard still shows no courses, inspect the JSON shape and match the array wrapper / field names. If `/api/data` or `/api/video` returns 404, the Worker does not expose the inferred path and its actual route needs to be confirmed; do not replace it with fabricated data.
 
-### Static catalogue JSON shape
 
-At least one catalogue file should exist. The accepted shapes are an array or an object containing `batches` / `data`. Example:
+## Important cache / deployment fix
 
-```json
-[
-  {
-    "id": "YOUR_BATCH_ID",
-    "name": "Your course title",
-    "imageUrl": "https://example.com/course-cover.jpg"
-  }
-]
-```
+The app script files have versioned filenames (`msm-app-v2.js` and `msm-core-v2.js`) so a browser cannot keep reusing the previous `app.js?v=1` / `core.js?v=1` scripts. The `_headers` file also asks Pages not to cache the dashboard HTML/JS or API responses. After committing and waiting for the Pages deployment to complete, hard-refresh the site once.
 
-Use your own real batch IDs, titles and image URLs; the example is only a schema template.
+The dashboard loads courses only from the Pages Function `/api/catalog`, which fetches the supplied Worker URL `https://verify.btfcompany1.workers.dev/data/allbatches.json`. It does not use the old `/data/allbatches.json`, `/data/batcha.json`, or `/api/batches` fallback probes. To diagnose deployment, open `https://YOUR-PAGES-DOMAIN/api/catalog`: it must display JSON. If it displays a 404 or HTML page, the `functions/api/catalog.js` Pages Function is not being deployed (check the Pages project root/build output configuration). If it displays JSON but no cards appear, the Worker JSON shape or course field names need to be matched.
