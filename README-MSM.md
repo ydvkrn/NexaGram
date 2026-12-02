@@ -28,8 +28,9 @@ The project includes these Pages Functions:
 
 - `functions/api/catalog.js` maps to `/api/catalog` and fetches the public catalogue from `https://verify.btfcompany1.workers.dev/data/allbatches.json`.
 - `functions/api/data.js` maps to `/api/data` and forwards the existing JSON action payload from `core.js` to the Worker root at `https://verify.btfcompany1.workers.dev/`. It preserves the `action`, `params`, `method`, and `payload` fields.
-- `functions/api/live.js` maps to `/api/live` for the existing live-player request.
-- `functions/api/fetch.js` maps to `/api/fetch` and forwards fallback requests (including `contentId`) through `https://verify.btfcompany1.workers.dev`.
+- `functions/api/live.js` maps to `/api/live` and forwards signed live requests through `https://verify.btfcompany1.workers.dev`.
+- `functions/api/video/index.js` maps to `/api/video` and forwards signed recorded-video requests through the same Worker.
+- `functions/api/fetch.js` maps to `/api/fetch` and forwards fallback requests (including `contentId`) through `https://verify.btfcompany1.workers.dev`. CloudFront/DRM playback uses this backup API route, matching the supplied reference player.
 
 Subject, chapter, schedule, notes, and content data depend on the Worker accepting the requested action names and returning the expected JSON response. The proxy route is present, but each action still needs verification against the deployed Worker.
 
