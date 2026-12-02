@@ -7,7 +7,7 @@ This is a new lightweight, responsive MSM Study dashboard built around the data 
 - `index.html`
 - `app.js`
 - `core.js`
-- `main.ico` — add your own icon file here, as planned.
+- `main.ico` — MSM Study favicon, already committed in the repository root.
 - `functions/api/live.js`
 - `test/player.html`
 - `test/live.js`
