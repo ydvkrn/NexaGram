@@ -29,11 +29,11 @@ The project includes these Pages Functions:
 - `functions/api/catalog.js` maps to `/api/catalog` and fetches the public catalogue from `https://verify.btfcompany1.workers.dev/data/allbatches.json`.
 - `functions/api/data.js` maps to `/api/data` and forwards the existing JSON action payload from `core.js` to the Worker root at `https://verify.btfcompany1.workers.dev/`. It preserves the `action`, `params`, `method`, and `payload` fields.
 - `functions/api/live.js` maps to `/api/live` for the existing live-player request.
-- `functions/api/fetch.js` maps to `/api/fetch` for the original CloudFront/DRM HLS fallback used by recorded playback.
+- `functions/api/fetch.js` maps to `/api/fetch` and forwards fallback requests (including `contentId`) through `https://verify.btfcompany1.workers.dev`.
 
 Subject, chapter, schedule, notes, and content data depend on the Worker accepting the requested action names and returning the expected JSON response. The proxy route is present, but each action still needs verification against the deployed Worker.
 
-The supplied project does not include a dedicated `/api/video/` Function. Recorded playback therefore still depends on the existing player fallback or a separately supplied, authorized video endpoint.
+The `/api/live`, `/api/video`, `/api/fetch`, `/api/data`, and `/api/catalog` Pages Functions all route upstream API traffic through `https://verify.btfcompany1.workers.dev`; the Worker is the reverse-proxy hop to the upstream service. The separate `proxy.studyparcham.in` setting in the player is only for CDN media requests, not the `pw.studyparcham.in` API origin.
 
 ## Deploy notes
 
