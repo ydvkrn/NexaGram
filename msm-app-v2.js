@@ -367,10 +367,12 @@
       if (id) state.contentSeen.add(String(id));
       const title = item?.name || item?.topic || item?.title || `${type} ${index + 1}`;
       const isVideo = type === 'LECTURE' || type === 'DPP_VIDEOS' || type === 'BATCH_SCHEDULE_VIDEO' || item?.isVideoLecture || item?.videoDetails?.videoUrl || item?.url;
+      const streamCandidate = item?.videoDetails?.videoUrl || item?.videoDetails?.video_url || item?.videoDetails?.url || item?.videoUrl || item?.video_url || (isVideo ? item?.url : '');
+      const streamUrl = typeof streamCandidate === 'string' && (streamCandidate.startsWith('https://') || streamCandidate.startsWith('http://')) ? streamCandidate : '';
       const attachment = item?.attachment;
       const pdf = item?.url || item?.pdfUrl || (attachment?.baseUrl && attachment?.key ? attachment.baseUrl + attachment.key : '');
       let action = '<span class="tag ended">RESOURCE</span>';
-      if (isVideo && id) action = `<button class="small-btn" data-play-recorded="${escapeHtml(id)}" data-item-title="${escapeHtml(title)}">Play ↗</button>`;
+      if (isVideo && id) action = `<button class="small-btn" data-play-recorded="${escapeHtml(id)}" data-item-title="${escapeHtml(title)}" data-video-url="${escapeHtml(streamUrl)}">Play ↗</button>`;
       else if (pdf && /^https?:\/\//i.test(pdf)) action = `<a class="small-btn" href="${escapeHtml(pdf)}" target="_blank" rel="noopener">Open ↗</a>`;
       const icon = isVideo ? '▶' : (String(type).includes('DPP') ? '✎' : '▤');
       added += 1;
@@ -380,7 +382,7 @@
     return added;
   }
 
-  function playRecorded(id, title) {
+  function playRecorded(id, title, streamUrl = '') {
     const url = new URL('/test/player.html', location.origin);
     url.searchParams.set('videoId', id);
     url.searchParams.set('lectureId', id);
@@ -388,6 +390,9 @@
     url.searchParams.set('subjectId', state.currentSubject.id || state.currentSubject.internalId);
     url.searchParams.set('tagId', state.currentTopic.id);
     url.searchParams.set('title', title || 'Recorded class');
+    if (typeof streamUrl === 'string' && (streamUrl.startsWith('https://') || streamUrl.startsWith('http://'))) {
+      url.searchParams.set('vUrl', streamUrl);
+    }
     window.open(url.href, '_blank', 'noopener');
   }
 
@@ -420,7 +425,7 @@
     const live = event.target.closest('[data-play-live]');
     if (live) { playLive(Number(live.dataset.playLive)); return; }
     const video = event.target.closest('[data-play-recorded]');
-    if (video) { playRecorded(video.dataset.playRecorded, video.dataset.itemTitle); return; }
+    if (video) { playRecorded(video.dataset.playRecorded, video.dataset.itemTitle, video.dataset.videoUrl || ''); return; }
     const filter = event.target.closest('[data-filter]');
     if (filter) {
       document.querySelectorAll('[data-filter]').forEach((button) => button.classList.toggle('active', button === filter));
