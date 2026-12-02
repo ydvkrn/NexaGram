@@ -34,7 +34,7 @@ The project includes these Pages Functions:
 
 Subject, chapter, schedule, notes, and content data depend on the Worker accepting the requested action names and returning the expected JSON response. The proxy route is present, but each action still needs verification against the deployed Worker.
 
-The `/api/live`, `/api/video`, `/api/fetch`, `/api/data`, and `/api/catalog` Pages Functions all route upstream API traffic through `https://verify.btfcompany1.workers.dev`; the Worker is the reverse-proxy hop to the upstream service. The separate `proxy.studyparcham.in` setting in the player is only for CDN media requests, not the `pw.studyparcham.in` API origin.
+The `/api/live`, `/api/video`, `/api/fetch`, `/api/data`, and `/api/catalog` Pages Functions all route upstream API traffic through `https://verify.btfcompany1.workers.dev`; the Worker is the reverse-proxy hop to the upstream service. The standalone `testing.html` stream test also calls the Worker URL for `/api/stream`. The separate `proxy.studyparcham.in` setting in the player is only for CDN media requests, not the `pw.studyparcham.in` API origin.
 
 ## Deploy notes
 
