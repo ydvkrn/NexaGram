@@ -1,0 +1,115 @@
+/**
+ * Cloudflare Pages Function: fixed proxy for the Study Parcham player APIs.
+ * Routes supported: /api/live, /api/live/, /api/video, /api/video/
+ *
+ * This does NOT bypass authentication. It forwards the signed headers created
+ * by the player to the fixed upstream host. It deliberately does not accept
+ * arbitrary upstream URLs or arbitrary paths.
+ */
+
+const UPSTREAM_ORIGIN = "https://pw.studyparcham.in";
+const REQUEST_TIMEOUT_MS = 25000;
+
+const ROUTES = {
+  "/api/live": {
+    upstreamPath: "/api/live",
+    allowedQuery: ["videoId", "batchId", "subjectId", "liveId", "tagId", "_t"],
+    requiredQuery: ["videoId", "batchId", "subjectId", "liveId"],
+  },
+  "/api/live/": {
+    upstreamPath: "/api/live",
+    allowedQuery: ["videoId", "batchId", "subjectId", "liveId", "tagId", "_t"],
+    requiredQuery: ["videoId", "batchId", "subjectId", "liveId"],
+  },
+  "/api/video": {
+    upstreamPath: "/api/video/",
+    allowedQuery: ["batchId", "contentId", "subjectId", "video_id", "subject_id", "batch_id", "_t"],
+    requiredQuery: ["batchId", "contentId", "subjectId", "video_id", "subject_id", "batch_id"],
+  },
+  "/api/video/": {
+    upstreamPath: "/api/video/",
+    allowedQuery: ["batchId", "contentId", "subjectId", "video_id", "subject_id", "batch_id", "_t"],
+    requiredQuery: ["batchId", "contentId", "subjectId", "video_id", "subject_id", "batch_id"],
+  },
+};
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store, max-age=0",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+export async function onRequest({ request }) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return json({ error: "Method not allowed" }, 405);
+  }
+
+  const incomingUrl = new URL(request.url);
+  const route = ROUTES[incomingUrl.pathname];
+  if (!route) return json({ error: "Player API route not found" }, 404);
+
+  const signedTime = request.headers.get("x-sp-time");
+  const signedSignature = request.headers.get("x-sp-signature");
+  if (!signedTime || !signedSignature) {
+    return json({ error: "Missing required signed request headers" }, 400);
+  }
+
+  const query = new URLSearchParams();
+  for (const key of route.allowedQuery) {
+    const value = incomingUrl.searchParams.get(key);
+    if (value !== null && value !== "") query.set(key, value);
+  }
+
+  const missing = route.requiredQuery.filter((key) => !query.has(key));
+  if (missing.length) {
+    return json({ error: "Missing required query parameters", missing }, 400);
+  }
+
+  const upstreamUrl = new URL(route.upstreamPath, UPSTREAM_ORIGIN);
+  upstreamUrl.search = query.toString();
+
+  const headers = new Headers();
+  headers.set("x-sp-time", signedTime);
+  headers.set("x-sp-signature", signedSignature);
+  headers.set("accept", request.headers.get("accept") || "application/json");
+  headers.set("cache-control", "no-store");
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  try {
+    const upstreamResponse = await fetch(upstreamUrl.toString(), {
+      method: request.method,
+      headers,
+      signal: controller.signal,
+      redirect: "manual",
+    });
+
+    const responseHeaders = new Headers();
+    const contentType = upstreamResponse.headers.get("content-type");
+    if (contentType) responseHeaders.set("content-type", contentType);
+    const retryAfter = upstreamResponse.headers.get("retry-after");
+    if (retryAfter) responseHeaders.set("retry-after", retryAfter);
+    responseHeaders.set("cache-control", "no-store, max-age=0");
+    responseHeaders.set("x-content-type-options", "nosniff");
+
+    return new Response(request.method === "HEAD" ? null : upstreamResponse.body, {
+      status: upstreamResponse.status,
+      statusText: upstreamResponse.statusText,
+      headers: responseHeaders,
+    });
+  } catch (error) {
+    const timedOut = error?.name === "AbortError";
+    return json(
+      { error: timedOut ? "Upstream API timed out" : "Unable to reach upstream API" },
+      timedOut ? 504 : 502,
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+}
