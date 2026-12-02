@@ -285,69 +285,70 @@
   /* ---------- API: LIVE ---------- */
   async function fetchLiveApiData(timeoutMs = 12000, isRefresh = false) {
     let attempt = 0;
-    const maxAttempts = 5; // hard cap so a stuck 202 loop can't hang forever
-    try {
-      while (attempt < maxAttempts) {
-        attempt++;
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-        let res, raw;
-        try {
-          const headers = await authHeaders();
-          const url =
-            `${CFG.apiBase}/api/live?videoId=${encodeURIComponent(schId)}` +
-            `&batchId=${encodeURIComponent(batchId)}&subjectId=${encodeURIComponent(subjectId)}` +
-            `&liveId=${encodeURIComponent(liveId)}` +
-            (tagId ? `&tagId=${encodeURIComponent(tagId)}` : "") +
-            (isRefresh ? `&_t=${Date.now()}` : "");
+    const maxAttempts = 5;
 
-          res = await fetch(url, { headers, signal: ctrl.signal });
-        } catch (fetchErr) {
-          clearTimeout(timer);
-          // network error, CORS failure, or our own timeout abort
-          throw new Error(
-            fetchErr.name === "AbortError"
-              ? "Request timed out (network/CORS issue or server not responding)"
-              : "Network error: " + fetchErr.message
-          );
-        }
+    while (attempt < maxAttempts) {
+      attempt++;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      let res, raw;
+
+      try {
+        const headers = await authHeaders();
+        const url =
+          `${CFG.apiBase}/api/live?videoId=${encodeURIComponent(schId)}` +
+          `&batchId=${encodeURIComponent(batchId)}&subjectId=${encodeURIComponent(subjectId)}` +
+          `&liveId=${encodeURIComponent(liveId)}` +
+          (tagId ? `&tagId=${encodeURIComponent(tagId)}` : "") +
+          (isRefresh ? `&_t=${Date.now()}` : "");
+
+        res = await fetch(url, { headers, signal: ctrl.signal });
+      } catch (fetchErr) {
         clearTimeout(timer);
-
-        if (res.status === 202) {
-          if (!isRefresh) updateStatus(`Connecting securely... (${attempt}/${maxAttempts})`);
-          await sleep(1200);
-          continue;
-        }
-
-        try { raw = await res.json(); }
-        catch (_) { throw new Error(`Live API returned non-JSON response (HTTP ${res.status})`); }
-
-        const raw = await res.json();
-        let body = raw;
-        if (raw.encryptedData) {
-          try { body = await decryptResponse(raw.encryptedData, CFG.secret); } catch (_) { body = raw; }
-        }
-
-        const notLive =
-          res.status === 404 || res.status === 410 ||
-          /not live|ended|unavailable|VIDEO_NOT_AVAILABLE/i.test(body.error || raw.error || "");
-        if (notLive) {
-          const e = new Error("LIVE_NOT_AVAILABLE");
-          e.liveEnded = true;
-          throw e;
-        }
-
-        const dataUrl = body?.data?.url;
-        const videoUrl = body?.video_url || body?.data?.video_url || body?.url;
-        if (body.error || (!body.success && body.status !== 200 && !dataUrl && !videoUrl)) {
-          throw new Error(body.error || JSON.stringify(body));
-        }
-        if (!dataUrl && !videoUrl) throw new Error("Invalid live API response");
-        return body;
+        throw new Error(
+          fetchErr.name === "AbortError"
+            ? "Request timed out (network/CORS issue or server not responding)"
+            : "Network error: " + fetchErr.message
+        );
       }
-    } finally {
       clearTimeout(timer);
+
+      if (res.status === 202) {
+        if (!isRefresh) updateStatus(`Connecting securely... (${attempt}/${maxAttempts})`);
+        if (attempt < maxAttempts) await sleep(1200);
+        continue;
+      }
+
+      try {
+        raw = await res.json();
+      } catch (_) {
+        throw new Error(`Live API returned non-JSON response (HTTP ${res.status})`);
+      }
+
+      let body = raw;
+      if (raw.encryptedData) {
+        try { body = await decryptResponse(raw.encryptedData, CFG.secret); } catch (_) { body = raw; }
+      }
+
+      const notLive =
+        res.status === 404 || res.status === 410 ||
+        /not live|ended|unavailable|VIDEO_NOT_AVAILABLE/i.test(body.error || raw.error || "");
+      if (notLive) {
+        const e = new Error("LIVE_NOT_AVAILABLE");
+        e.liveEnded = true;
+        throw e;
+      }
+
+      const dataUrl = body?.data?.url;
+      const videoUrl = body?.video_url || body?.data?.video_url || body?.url;
+      if (body.error || (!body.success && body.status !== 200 && !dataUrl && !videoUrl)) {
+        throw new Error(body.error || JSON.stringify(body));
+      }
+      if (!dataUrl && !videoUrl) throw new Error("Invalid live API response");
+      return body;
     }
+
+    throw new Error("Live API kept returning HTTP 202; retry limit reached.");
   }
 
   async function refreshLiveSignature(oldSig = liveAwsSignature, attempts = 3) {
