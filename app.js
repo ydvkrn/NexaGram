@@ -354,23 +354,144 @@
     let added = 0;
     const html = nodes.map((wrapper, index) => {
       const item = wrapper?.data || wrapper;
-      const type = wrapper?.type || filter;
+      const type = wrapper?.type || item?.type || filter;
       const id = item?._id || item?.id || item?.dppQuizDetails?.test?._id || '';
       if (id && state.contentSeen.has(String(id))) return '';
       if (id) state.contentSeen.add(String(id));
       const title = item?.name || item?.topic || item?.title || `${type} ${index + 1}`;
-      const isVideo = type === 'LECTURE' || type === 'DPP_VIDEOS' || type === 'BATCH_SCHEDULE_VIDEO' || item?.isVideoLecture || item?.videoDetails?.videoUrl || item?.url;
+      const isNote = type === 'NOTES' || type === 'DPP_PDF' || filter === 'NOTES' || filter === 'DPP_PDF';
+      const isVideo = !isNote && (
+        type === 'LECTURE' || type === 'DPP_VIDEOS' || type === 'BATCH_SCHEDULE_VIDEO' ||
+        item?.isVideoLecture || item?.videoDetails?.videoUrl || item?.url
+      );
       const attachment = item?.attachment;
-      const pdf = item?.url || item?.pdfUrl || (attachment?.baseUrl && attachment?.key ? attachment.baseUrl + attachment.key : '');
+      const pdf = item?.pdfUrl || item?.url ||
+        (attachment?.baseUrl && attachment?.key ? attachment.baseUrl + attachment.key : '');
       let action = '<span class="tag ended">RESOURCE</span>';
-      if (isVideo && id) action = `<button class="small-btn" data-play-recorded="${escapeHtml(id)}" data-item-title="${escapeHtml(title)}">Play ↗</button>`;
-      else if (pdf && /^https?:\/\//i.test(pdf)) action = `<a class="small-btn" href="${escapeHtml(pdf)}" target="_blank" rel="noopener">Open ↗</a>`;
+
+      if (isVideo && id) {
+        action = `<button class="small-btn" data-play-recorded="${escapeHtml(id)}" data-item-title="${escapeHtml(title)}">Play ↗</button>`;
+      } else if (pdf && /^https?:\/\//i.test(pdf)) {
+        action = `<a class="small-btn" href="${escapeHtml(pdf)}" target="_blank" rel="noopener">Open ↗</a>`;
+      } else if (isNote && id) {
+        action = `<button class="small-btn" data-open-note="${escapeHtml(id)}" data-item-title="${escapeHtml(title)}">Open ↗</button>`;
+      }
+
       const icon = isVideo ? '▶' : (String(type).includes('DPP') ? '✎' : '▤');
       added += 1;
       return `<div class="content-item"><div class="content-icon">${icon}</div><div class="row-info"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(type)}${id ? ` · ${escapeHtml(String(id).slice(-8))}` : ''}</small></div>${action}</div>`;
     }).join('');
     if (html) $('content-list').insertAdjacentHTML('beforeend', html);
     return added;
+  }
+
+  function resourceUrl(attachment) {
+    if (!attachment || typeof attachment !== 'object') return '';
+    let url = attachment.url || attachment.fileUrl || attachment.pdfUrl || '';
+    if (!url && (attachment.baseUrl || attachment.key)) {
+      url = String(attachment.baseUrl || '') + String(attachment.key || '');
+    }
+    url = String(url || '').trim();
+    if (!url) return '';
+    if (/^https?:\/\//i.test(url)) return url;
+    return 'https://static.pw.live/' + url.replace(/^\/+/, '');
+  }
+
+  function collectNoteAttachments(details, title) {
+    const found = [];
+    const add = (items, fallbackTitle) => {
+      if (!Array.isArray(items)) return;
+      items.forEach((attachment) => {
+        const url = resourceUrl(attachment);
+        if (!url) return;
+        found.push({
+          title: attachment.title || attachment.name || attachment.topic || fallbackTitle || title || 'Study resource',
+          url
+        });
+      });
+    };
+
+    add(details?.attachmentIds, title);
+    (Array.isArray(details?.homeworkIds) ? details.homeworkIds : []).forEach((homework) => {
+      add(homework?.attachmentIds, homework?.topic || 'Class note');
+    });
+    (Array.isArray(details?.exerciseIds) ? details.exerciseIds : []).forEach((exercise) => {
+      add(exercise?.attachmentIds, exercise?.title || 'DPP resource');
+    });
+
+    const unique = new Map();
+    found.forEach((item) => { if (!unique.has(item.url)) unique.set(item.url, item); });
+    return [...unique.values()];
+  }
+
+  function closeResourceModal() {
+    const modal = $('resource-modal');
+    if (!modal) return;
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+    $('resource-modal-list').replaceChildren();
+  }
+
+  function showResourceModal(title, attachments) {
+    $('resource-modal-title').textContent = title || 'Study resources';
+    const list = $('resource-modal-list');
+    list.replaceChildren();
+
+    attachments.forEach((attachment, index) => {
+      const row = document.createElement('div');
+      row.className = 'resource-link-row';
+
+      const label = document.createElement('div');
+      label.className = 'resource-link-label';
+      label.textContent = attachment.title || `Attachment ${index + 1}`;
+
+      const link = document.createElement('a');
+      link.className = 'small-btn';
+      link.href = attachment.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'View ↗';
+
+      row.append(label, link);
+      list.appendChild(row);
+    });
+
+    const modal = $('resource-modal');
+    modal.classList.add('open');
+    modal.setAttribute('aria-hidden', 'false');
+  }
+
+  async function openNoteResource(scheduleId, title, button) {
+    if (!state.currentBatch || !state.currentSubject) {
+      showToast('Open a course and subject before viewing notes.');
+      return;
+    }
+
+    const originalText = button?.textContent || 'Open ↗';
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Loading…';
+    }
+
+    try {
+      const response = await api('pw_sch_dtl', {
+        batchId: state.currentBatch.id,
+        subjectId: state.currentSubject.id || state.currentSubject.internalId,
+        scheduleId
+      });
+      const details = response?.data?.data || response?.data || response;
+      const attachments = collectNoteAttachments(details, title);
+      if (!attachments.length) throw new Error('No attachments were returned for this note.');
+      showResourceModal(title, attachments);
+    } catch (error) {
+      console.error('[MSM Study] Could not open note:', error);
+      showToast(`Could not open note: ${error.message || 'Request failed'}`);
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
+    }
   }
 
   function playRecorded(id, title) {
@@ -414,6 +535,12 @@
     if (live) { playLive(Number(live.dataset.playLive)); return; }
     const video = event.target.closest('[data-play-recorded]');
     if (video) { playRecorded(video.dataset.playRecorded, video.dataset.itemTitle); return; }
+    const note = event.target.closest('[data-open-note]');
+    if (note) { openNoteResource(note.dataset.openNote, note.dataset.itemTitle, note); return; }
+    if (event.target.closest('[data-close-resource]') || event.target.id === 'resource-modal') {
+      closeResourceModal();
+      return;
+    }
     const filter = event.target.closest('[data-filter]');
     if (filter) {
       document.querySelectorAll('[data-filter]').forEach((button) => button.classList.toggle('active', button === filter));
@@ -435,7 +562,10 @@
   $('content-more').addEventListener('click', () => loadContent(state.contentFilter, true));
   $('mobile-menu').addEventListener('click', () => $('sidebar').classList.toggle('open'));
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') $('sidebar').classList.remove('open');
+    if (event.key === 'Escape') {
+      $('sidebar').classList.remove('open');
+      closeResourceModal();
+    }
     if (event.key === 'Enter' && event.target.matches('[data-open-course]')) event.target.click();
   });
 
