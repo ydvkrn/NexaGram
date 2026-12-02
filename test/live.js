@@ -1,20 +1,17 @@
 /* ============================================================
-   Unified Live + Recorded Player (clean, open, no gatekeeper)
-   - Tries the LIVE API first.
-   - If the live class has ended / is unavailable, automatically
-     falls back to the RECORDED (VOD) API using the same IDs.
-   Configure via window.PLAYER_CONFIG before this script loads.
+   Live Player (cleaned, de-obfuscated, works on any website)
+   Defaults are built in. To override, set window.PLAYER_CONFIG
+   BEFORE loading this file.
    ============================================================ */
 (() => {
   "use strict";
 
   /* ---------- CONFIG ---------- */
   const CFG = Object.assign({
-    apiBase: "",                                   // "" = same origin (recommended: proxy via Pages Functions)
+    apiBase: "",                                   // "" = same origin, or "https://studyparcham.in"
     secret: "SP_X_NODE_V2_MASTER_2026xuthuyadav",
-    proxyBase: "https://proxy.studyparcham.in/",    // used to build recorded-video CDN URLs
-    allowedHosts: [],                               // [] = works on any website
-    addBatchUrl: "https://pw.studyparcham.in/addbatch",
+    allowedHosts: [],                              // [] = every website allowed
+    addBatchUrl: "https://studyparcham.in/addbatch",
     fallbackSlideImg: "https://i.ibb.co/svXfcmJr"
   }, window.PLAYER_CONFIG || {});
 
@@ -45,17 +42,14 @@
   const subjectId = params.get("subjectId") || "ABC";
   const schId = params.get("schId") || params.get("videoId") || params.get("liveId") || "";
   const liveId = params.get("liveId") || schId;
-  const childId = params.get("lectureId") || schId;
   const tagId = params.get("tagId") || "";
-  const titleParam = params.get("title") || "Class";
-  const vUrlParam = params.get("vUrl") || "";
-  document.title = `${titleParam} | Player`;
+  const titleParam = params.get("title") || "Live Class";
+  document.title = `${titleParam} | Live Player`;
   if ($("video-title")) $("video-title").textContent = titleParam;
 
   /* ---------- ELEMENTS / STATE ---------- */
   const video = $("video");
   const controls = $("controls");
-  const topBar = $("top-bar");
   const wrapper = $("video-wrapper");
   const speedIndicator = $("speed-indicator");
   const progressWrapper = $("progress-wrapper");
@@ -63,8 +57,6 @@
   const durationEl = $("duration-time");
 
   let shakaPlayer = null;
-  let hlsPlayer = null;
-  let shakaErrorBound = false;
   let hideTimeout = null;
   let liveUiTimer = null;
   let stallWatchdogTimer = null;
@@ -75,19 +67,34 @@
   let conversationId = null;
   let lastCommentId = "";
   let liveChatInterval = null;
+  let activePollInterval = null;
   let slidesLoaded = false;
-  let commentsLoaded = false;
-  let notesPdfUrl = null;
   let isDragging = false;
-  let mode = "live"; // "live" | "recorded"
 
   let liveAwsSignature = "";
   let liveCloudFrontDomain = "";
+  let activeSkipApi = "";
   let sigRefreshTimer = null;
   let sigRefreshPromise = null;
 
   let lastTapTime = 0, singleTapTimeout = null, longPressTimeout = null, isLongPressing = false;
   let touchStartX = 0, touchStartY = 0;
+
+  /* ---------- LIVE BADGE ---------- */
+  const liveBadge = document.createElement("span");
+  liveBadge.id = "live-badge";
+  liveBadge.innerHTML = '<i class="fas fa-circle" style="font-size:8px;margin-right:4px;position:relative;top:-1px"></i>LIVE';
+  liveBadge.style.cssText =
+    "display:none;background:#ef4444;color:#fff;padding:2px 8px;border-radius:4px;font-weight:bold;font-size:11px;margin-left:10px;cursor:pointer;text-transform:uppercase;";
+  if (durationEl && durationEl.parentNode) durationEl.parentNode.appendChild(liveBadge);
+
+  liveBadge.addEventListener("click", () => {
+    if (shakaPlayer && shakaPlayer.isLive()) {
+      const r = shakaPlayer.seekRange();
+      if (r.end > 0) video.currentTime = Math.max(r.start, r.end - 3);
+      video.play().catch(() => {});
+    }
+  });
 
   /* ---------- CRYPTO ---------- */
   async function generateHMAC(message, secret) {
@@ -110,18 +117,13 @@
     return JSON.parse(new TextDecoder().decode(plain));
   }
 
-  async function authHeaders() {
-    const ts = Math.floor(Date.now() / 1000).toString();
-    const sig = await generateHMAC(ts + CFG.secret, CFG.secret);
-    return { "x-sp-time": ts, "x-sp-signature": sig };
-  }
-
   /* ---------- STATUS / ERROR UI ---------- */
   function updateStatus(msg, isError = false) {
     const loader = $("loader");
     const errBox = $("error-box");
     const errText = $("error-text");
     let statusText = $("status-text");
+    const spinner = document.querySelector(".spinner-ring");
 
     if (!statusText && loader) {
       statusText = document.createElement("div");
@@ -152,6 +154,7 @@
       if (errBox) errBox.style.display = "block";
     } else {
       if (statusText) { statusText.style.display = "block"; statusText.innerText = msg || "Loading..."; }
+      if (spinner) spinner.style.display = "block";
       if (loader) loader.style.display = "flex";
       if (errBox) errBox.style.display = "none";
     }
@@ -168,7 +171,7 @@
     errBox.innerHTML = `
       <i class="fas fa-lock" style="font-size:2.5rem;margin-bottom:15px;color:#3b82f6"></i><br>
       <div style="font-size:1.05rem;margin-bottom:20px;color:#fff;font-weight:500;line-height:1.5">
-        This content is not available right now.
+        This batch is not available to us right now.<br>Please login if you or your friends have it!
       </div>${link}`;
     errBox.style.display = "block";
   }
@@ -177,11 +180,13 @@
   let progressThumb = $("progress-thumb");
   let bufferFill = $("buffer-fill");
   if (progressFill) {
+    progressFill.style.position = "relative";
+    progressFill.style.zIndex = "2";
     if (!progressThumb) {
       progressThumb = document.createElement("div");
       progressThumb.id = "progress-thumb";
       progressThumb.style.cssText =
-        "width:14px;height:14px;background:#fff;border-radius:50%;position:absolute;right:-7px;top:50%;transform:translateY(-50%);display:none;box-shadow:0 0 5px rgba(0,0,0,.5);pointer-events:none;";
+        "width:14px;height:14px;background:#fff;border-radius:50%;position:absolute;right:-7px;top:50%;transform:translateY(-50%);display:block;box-shadow:0 0 5px rgba(0,0,0,.5);pointer-events:none;";
       progressFill.appendChild(progressThumb);
     }
     if (!bufferFill) {
@@ -195,36 +200,13 @@
   progressWrapper.addEventListener("pointerenter", () => { if (progressThumb) progressThumb.style.display = "block"; });
   progressWrapper.addEventListener("pointerleave", () => { if (!isDragging && progressThumb) progressThumb.style.display = "none"; });
 
-  /* ---------- WATCH PROGRESS (recorded videos) ---------- */
-  function applySavedProgress() {
-    try {
-      const all = JSON.parse(localStorage.getItem("pw_video_progress")) || {};
-      if (all[childId] && all[childId].time > 2) video.currentTime = all[childId].time;
-    } catch (_) {}
-  }
-  function saveProgress(id, time, percent) {
-    if (!id || time < 5) return;
-    if (percent > 98) time = 0;
-    try {
-      let all = JSON.parse(localStorage.getItem("pw_video_progress")) || {};
-      all[id] = { time, percent: percent.toFixed(2), updated: Date.now() };
-      const keys = Object.keys(all);
-      if (keys.length > 10) {
-        keys.sort((a, b) => all[b].updated - all[a].updated);
-        const trimmed = {};
-        keys.slice(0, 10).forEach((k) => (trimmed[k] = all[k]));
-        all = trimmed;
-      }
-      localStorage.setItem("pw_video_progress", JSON.stringify(all));
-    } catch (_) {}
-  }
-
-  /* ---------- CLOUDFRONT SIGNATURE HELPERS (live mode) ---------- */
+  /* ---------- CLOUDFRONT SIGNATURE HELPERS ---------- */
   function b64urlToJson(str) {
     let s = str.replace(/-/g, "+").replace(/_/g, "=").replace(/~/g, "/");
     while (s.length % 4 !== 0) s += "=";
     return JSON.parse(atob(s));
   }
+
   function getSignatureExpiryMs(sig) {
     if (!sig) return 0;
     try {
@@ -240,10 +222,12 @@
     } catch (_) {}
     return 0;
   }
+
   const isSignatureExpired = (sig) => {
     const exp = getSignatureExpiryMs(sig);
     return exp ? Date.now() >= exp : false;
   };
+
   function extractPolicyDomain(sig) {
     if (!sig) return "";
     try {
@@ -254,21 +238,16 @@
         const d = resource && resource.match(/https:\/\/([^\/\*]+)/i);
         if (d && d[1]) return d[1];
       }
-    } catch (_) {}
+    } catch (e) { console.warn("Policy parse fallback:", e); }
     return "";
   }
+
   function extractCleanLiveSignature(url, signedUrl) {
     let q = (signedUrl || "").trim();
     if (!q && url && url.includes("?")) q = url.substring(url.indexOf("?") + 1);
     return q.replace(/^[?&]+/, "").split("&").filter((p) => p && !/^start=/i.test(p)).join("&");
   }
-  function replaceCloudFrontSignature(url, sig) {
-    if (!sig) return url;
-    const clean = sig.replace(/^[?&]/, "");
-    let base = url.replace(/([?&])(Signature|Key-Pair-Id|Policy|Expires)=[^&]*/gi, "$1")
-      .replace(/&&+/g, "&").replace(/\?&/, "?").replace(/[?&]+$/, "");
-    return base + (base.includes("?") ? "&" : "?") + clean;
-  }
+
   function scheduleSignatureRefresh(apiData, sig = liveAwsSignature) {
     if (sigRefreshTimer) clearTimeout(sigRefreshTimer);
     const expiry = getSignatureExpiryMs(sig);
@@ -277,50 +256,71 @@
     let delay = 10 * 60 * 1000;
     if (expiry > 0) delay = Math.max(5000, expiry - Date.now() - 60000);
     else if (serverExpiry > serverTime) delay = Math.max(5000, serverExpiry - serverTime - 60000);
+
     sigRefreshTimer = setTimeout(() => {
-      refreshLiveSignature(liveAwsSignature).catch(() => {});
+      refreshLiveSignature(liveAwsSignature).catch((e) => console.warn("Sig refresh failed:", e));
     }, delay);
   }
 
-  /* ---------- API: LIVE ---------- */
-  async function fetchLiveApiData(timeoutMs = 20000, isRefresh = false) {
+  /* ---------- API ---------- */
+  async function fetchLiveApiData(skipApi = "", timeoutMs = 20000, isRefresh = false) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    let lastApiUsed = 0;
+    let retried = false;
     try {
       while (true) {
-        const headers = await authHeaders();
+        const ts = Math.floor(Date.now() / 1000).toString();
+        const sig = await generateHMAC(ts + CFG.secret, CFG.secret);
         const url =
           `${CFG.apiBase}/api/live?videoId=${encodeURIComponent(schId)}` +
           `&batchId=${encodeURIComponent(batchId)}&subjectId=${encodeURIComponent(subjectId)}` +
           `&liveId=${encodeURIComponent(liveId)}` +
           (tagId ? `&tagId=${encodeURIComponent(tagId)}` : "") +
+          (skipApi ? `&skip_api=${skipApi}` : "") +
           (isRefresh ? `&_t=${Date.now()}` : "");
 
-        const res = await fetch(url, { headers, signal: ctrl.signal });
-        if (res.status === 202) { if (!isRefresh) updateStatus("Connecting securely..."); await sleep(1500); continue; }
+        const res = await fetch(url, {
+          headers: { "x-sp-time": ts, "x-sp-signature": sig },
+          signal: ctrl.signal
+        });
 
-        const raw = await res.json();
-        let body = raw;
-        if (raw.encryptedData) {
-          try { body = await decryptResponse(raw.encryptedData, CFG.secret); } catch (_) { body = raw; }
+        if (res.status === 202) {
+          if (!isRefresh) updateStatus("Connecting securely...");
+          await sleep(2000);
+          continue;
         }
 
-        const notLive =
-          res.status === 404 || res.status === 410 ||
-          /not live|ended|unavailable|VIDEO_NOT_AVAILABLE/i.test(body.error || raw.error || "");
-        if (notLive) {
-          const e = new Error("LIVE_NOT_AVAILABLE");
-          e.liveEnded = true;
+        const raw = await res.json();
+        if (raw.api) lastApiUsed = raw.api;
+        let body = raw;
+        if (raw.encryptedData) {
+          try { body = await decryptResponse(raw.encryptedData, CFG.secret); }
+          catch (_) { body = raw; }
+        }
+
+        const failed = res.status === 403 || res.status === 404 ||
+          body.error === "Video source failed" || raw.error === "Video source failed";
+        if (failed) {
+          if (!retried) { retried = true; await sleep(1500); continue; }
+          const e = new Error("VIDEO_NOT_AVAILABLE");
+          e.lastApiUsed = lastApiUsed;
           throw e;
         }
 
         const dataUrl = body?.data?.url;
         const videoUrl = body?.video_url || body?.data?.video_url || body?.url;
         if (body.error || (!body.success && body.status !== 200 && !dataUrl && !videoUrl)) {
-          throw new Error(body.error || JSON.stringify(body));
+          const e = new Error(body.error || JSON.stringify(body));
+          e.lastApiUsed = lastApiUsed;
+          throw e;
         }
-        if (!dataUrl && !videoUrl) throw new Error("Invalid live API response");
-        return body;
+        if (!dataUrl && !videoUrl) {
+          const e = new Error("Invalid API Response: " + JSON.stringify(body));
+          e.lastApiUsed = lastApiUsed;
+          throw e;
+        }
+        return { data: body, lastApiUsed };
       }
     } finally {
       clearTimeout(timer);
@@ -333,10 +333,10 @@
       try {
         for (let i = 1; i <= attempts; i++) {
           try {
-            const body = await fetchLiveApiData(15000, true);
-            const d = body.data || body;
-            const url = (d.video_url || d.url || body.video_url || body.url || "").trim();
-            const signed = (d.signedUrl || body.signedUrl || "").trim();
+            const { data } = await fetchLiveApiData(activeSkipApi, 15000, true);
+            const d = data.data || data;
+            const url = (d.video_url || d.url || data.video_url || data.url || "").trim();
+            const signed = (d.signedUrl || data.signedUrl || "").trim();
             const sig = extractCleanLiveSignature(url, signed);
             if (sig && (sig !== oldSig || !isSignatureExpired(sig))) {
               liveAwsSignature = sig;
@@ -345,8 +345,11 @@
               scheduleSignatureRefresh(d, sig);
               return liveAwsSignature;
             }
-          } catch (_) {}
-          if (i < attempts) await sleep(1200 * i);
+            console.warn(`Signature refresh ${i}/${attempts}: same/expired sig`);
+          } catch (e) {
+            console.warn(`Signature refresh ${i}/${attempts} failed:`, e.message);
+          }
+          if (i < attempts) await sleep(1500 * i);
         }
         return liveAwsSignature;
       } finally {
@@ -356,256 +359,119 @@
     return sigRefreshPromise;
   }
 
-  /* ---------- API: RECORDED VIDEO ---------- */
-  async function fetchVideoApiData() {
-    const headers = await authHeaders();
-    const url =
-      `${CFG.apiBase}/api/video/?batchId=${encodeURIComponent(batchId)}` +
-      `&contentId=${encodeURIComponent(childId)}&subjectId=${encodeURIComponent(subjectId)}` +
-      `&video_id=${encodeURIComponent(childId)}&subject_id=${encodeURIComponent(subjectId)}` +
-      `&batch_id=${encodeURIComponent(batchId)}`;
-    const res = await fetch(url, { headers });
-    const raw = await res.json();
-    let body = raw;
-    if (raw.encryptedData) {
-      try { body = await decryptResponse(raw.encryptedData, CFG.secret); } catch (_) { body = raw; }
-    }
-    const notFound = res.status === 404 || body.error === "Video source failed" || raw.error === "Video source failed";
-    if (notFound) throw new Error("VIDEO_NOT_AVAILABLE");
-
-    const d = body.data || body;
-    const dataUrl = d?.url;
-    const videoUrl = d?.video_url || body?.video_url || body?.url;
-    if (body.error || (!body.success && body.status !== 200 && !dataUrl && !videoUrl)) {
-      throw new Error(body.error || JSON.stringify(body));
-    }
-    if (!dataUrl && !videoUrl) throw new Error("Invalid video API response");
-    return body;
-  }
-
-  function proxify(u) {
-    return `${CFG.proxyBase}${u.replace(/^https?:\/\//, "")}`;
-  }
-
-  /* ---------- YOUTUBE FALLBACK ---------- */
-  function loadYouTubeIframe(rawUrl) {
-    let u = rawUrl;
-    if (u.includes("watch?v=")) u = u.replace("watch?v=", "embed/");
-    u += u.includes("?") ? "&autoplay=1&rel=0" : "?autoplay=1&rel=0";
-    const wrap = $("video-wrapper");
-    wrap.innerHTML = `
-      <div style="position:absolute;top:15px;left:15px;z-index:100">
-        <button onclick="window.close()" style="background:rgba(0,0,0,.7);color:#fff;border:1px solid rgba(255,255,255,.2);padding:10px 18px;border-radius:8px;font-weight:bold;cursor:pointer">
-          <i class="fas fa-arrow-left me-2"></i> Back
-        </button>
-      </div>
-      <iframe src="${escapeHtml(u)}" style="width:100%;height:100%;border:none;position:absolute;inset:0" allow="autoplay;fullscreen;encrypted-media" allowfullscreen></iframe>`;
-    if ($("loader")) $("loader").style.display = "none";
-  }
-
-  /* ---------- MAIN INIT ---------- */
-  async function initPlayer() {
-    if (hlsPlayer) { try { hlsPlayer.destroy(); } catch (_) {} hlsPlayer = null; }
+  /* ---------- PLAYER INIT ---------- */
+  async function initPlayer(skipApi = "") {
     const loader = $("loader");
     if (loader) loader.style.background = "#000";
+    updateStatus(skipApi ? "Switching to backup server..." : "Authenticating...");
+    let lastApiUsed = 0;
 
-    if (vUrlParam && (vUrlParam.includes("youtube.com") || vUrlParam.includes("youtu.be"))) {
-      loadYouTubeIframe(vUrlParam);
-      return;
-    }
-
-    if (!batchId || !(schId || childId)) {
-      updateStatus("Missing batchId or videoId in URL.", true);
-      return;
-    }
-
-    updateStatus("Authenticating...");
-
-    // 1) Try LIVE first
     try {
-      const body = await fetchLiveApiData();
-      mode = "live";
-      await playLive(body);
-      return;
-    } catch (err) {
-      if (!err.liveEnded && err.message !== "LIVE_NOT_AVAILABLE") {
-        // live failed for a real error (not just "class ended") - still try recorded, but log it
-        console.warn("Live failed, trying recorded fallback:", err.message);
+      if (!schId || !batchId) throw new Error("Missing video or batch ID.");
+      activeSkipApi = skipApi;
+
+      const result = await fetchLiveApiData(skipApi, 25000, false);
+      const body = result.data;
+      lastApiUsed = result.lastApiUsed;
+      const d = body.data || body;
+      conversationId = d.conversationId || body.conversationId || schId;
+
+      let videoUrl = (d.video_url || d.url || body.video_url || body.url || "").trim();
+      let signedUrl = (d.signedUrl || body.signedUrl || "").trim();
+
+      if (videoUrl.includes("?")) {
+        const qi = videoUrl.indexOf("?");
+        if (!signedUrl) signedUrl = videoUrl.substring(qi + 1);
+        videoUrl = videoUrl.substring(0, qi);
       }
-    }
 
-    // 2) Fall back to RECORDED video
-    updateStatus("Loading recording...");
-    try {
-      const body = await fetchVideoApiData();
-      mode = "recorded";
-      await playRecorded(body);
-    } catch (err) {
-      if (err.message === "VIDEO_NOT_AVAILABLE") showAddBatchPopup();
-      else updateStatus("Error: " + err.message, true);
-    }
-  }
+      const hostMatch = videoUrl.match(/^https?:\/\/([^\/?#]+)/i);
+      let domain = hostMatch ? hostMatch[1] : "d1s3qm7un6hgrg.cloudfront.net";
+      const policyDomain = extractPolicyDomain(signedUrl);
+      if (policyDomain) domain = policyDomain;
+      liveCloudFrontDomain = domain;
 
-  /* ---------- PLAY: LIVE MODE ---------- */
-  async function playLive(body) {
-    const d = body.data || body;
-    conversationId = d.conversationId || body.conversationId || schId;
+      let startParam = null;
+      const sm = signedUrl.match(/(?:^|[?&])start=(\d+)/i);
+      if (sm && sm[1]) startParam = sm[1];
+      else {
+        const sch = body.scheduleInfo || d.scheduleInfo;
+        if (sch && sch.startTime) startParam = Math.floor(new Date(sch.startTime).getTime() / 1000).toString();
+      }
+      globalStartTimeUnix = startParam ? parseInt(startParam, 10) : null;
 
-    let videoUrl = (d.video_url || d.url || body.video_url || body.url || "").trim();
-    let signedUrl = (d.signedUrl || body.signedUrl || "").trim();
-    if (videoUrl.includes("?")) {
-      const qi = videoUrl.indexOf("?");
-      if (!signedUrl) signedUrl = videoUrl.substring(qi + 1);
-      videoUrl = videoUrl.substring(0, qi);
-    }
+      const cleanSig = extractCleanLiveSignature("", signedUrl);
+      liveAwsSignature = cleanSig;
+      scheduleSignatureRefresh(d, cleanSig);
 
-    const hostMatch = videoUrl.match(/^https?:\/\/([^\/?#]+)/i);
-    let domain = hostMatch ? hostMatch[1] : "";
-    const policyDomain = extractPolicyDomain(signedUrl);
-    if (policyDomain) domain = policyDomain;
-    liveCloudFrontDomain = domain;
+      const path = videoUrl.replace(/^https?:\/\/[^\/]+/i, "");
+      const baseUrl = `https://${domain}${path}`;
+      const qs = [];
+      if (startParam) qs.push(`start=${startParam}`);
+      if (cleanSig) qs.push(cleanSig);
+      const finalUrl = qs.length ? `${baseUrl}?${qs.join("&")}` : baseUrl;
 
-    let startParam = null;
-    const sm = signedUrl.match(/(?:^|[?&])start=(\d+)/i);
-    if (sm && sm[1]) startParam = sm[1];
-    else {
-      const sch = body.scheduleInfo || d.scheduleInfo;
-      if (sch && sch.startTime) startParam = Math.floor(new Date(sch.startTime).getTime() / 1000).toString();
-    }
-    globalStartTimeUnix = startParam ? parseInt(startParam, 10) : null;
+      if (!window.shaka || !shaka.Player.isBrowserSupported()) {
+        video.src = finalUrl;
+        if ($("loader")) $("loader").style.display = "none";
+        video.play().catch(() => togglePlayUI(false));
+        return;
+      }
 
-    const cleanSig = extractCleanLiveSignature("", signedUrl);
-    liveAwsSignature = cleanSig;
-    scheduleSignatureRefresh(d, cleanSig);
+      if (!shakaPlayer) {
+        shaka.polyfill.installAll();
+        shakaPlayer = new shaka.Player(video);
+        shakaPlayer.addEventListener("error", onShakaError);
+      }
 
-    const path = videoUrl.replace(/^https?:\/\/[^\/]+/i, "");
-    const baseUrl = `https://${domain}${path}`;
-    const qs = [];
-    if (startParam) qs.push(`start=${startParam}`);
-    if (cleanSig) qs.push(cleanSig);
-    const finalUrl = qs.length ? `${baseUrl}?${qs.join("&")}` : baseUrl;
+      const net = shakaPlayer.getNetworkingEngine();
+      net.clearAllRequestFilters();
+      net.clearAllResponseFilters();
 
-    if (!window.shaka || !shaka.Player.isBrowserSupported()) {
-      video.src = finalUrl;
-      if ($("loader")) $("loader").style.display = "none";
-      video.play().catch(() => togglePlayUI(false));
-      return;
-    }
+      net.registerRequestFilter(async (type, request) => {
+        let uri = request.uris[0];
+        if (!uri.includes("cloudfront.net") && !(liveCloudFrontDomain && uri.includes(liveCloudFrontDomain))) return;
 
-    if (!shakaPlayer) { shaka.polyfill.installAll(); shakaPlayer = new shaka.Player(video); }
-    const net = shakaPlayer.getNetworkingEngine();
-    net.clearAllRequestFilters();
-    net.clearAllResponseFilters();
+        if (sigRefreshPromise) await sigRefreshPromise;
+        else if (isSignatureExpired(liveAwsSignature)) await refreshLiveSignature(liveAwsSignature);
 
-    net.registerRequestFilter(async (type, request) => {
-      let uri = request.uris[0];
-      if (!uri.includes("cloudfront.net") && !(liveCloudFrontDomain && uri.includes(liveCloudFrontDomain))) return;
-      if (sigRefreshPromise) await sigRefreshPromise;
-      else if (isSignatureExpired(liveAwsSignature)) await refreshLiveSignature(liveAwsSignature);
-      const host = liveCloudFrontDomain || domain;
-      uri = uri.replace(/^https?:\/\/[^\/]+/i, `https://${host}`);
-      const basePath = uri.split("?")[0];
-      const isManifest = type === shaka.net.NetworkingEngine.RequestType.MANIFEST || basePath.endsWith(".m3u8");
-      const oldQuery = uri.includes("?") ? uri.substring(uri.indexOf("?") + 1) : "";
-      const qParts = oldQuery.split("&").filter(Boolean)
-        .filter((p) => !/^(Signature|Key-Pair-Id|Policy|Expires|start)=/i.test(p));
-      if (isManifest && startParam) qParts.push(`start=${startParam}`);
-      const sig = (liveAwsSignature || cleanSig).replace(/^[?&]+/, "");
-      if (sig) qParts.push(sig);
-      request.uris[0] = qParts.length ? `${basePath}?${qParts.join("&")}` : basePath;
-    });
+        const host = liveCloudFrontDomain || domain;
+        uri = uri.replace(/^https?:\/\/[^\/]+/i, `https://${host}`);
+        const basePath = uri.split("?")[0];
+        const isManifest = type === shaka.net.NetworkingEngine.RequestType.MANIFEST || basePath.endsWith(".m3u8");
+        const oldQuery = uri.includes("?") ? uri.substring(uri.indexOf("?") + 1) : "";
+        const parts = oldQuery.split("&").filter(Boolean)
+          .filter((p) => !/^(Signature|Key-Pair-Id|Policy|Expires|start)=/i.test(p));
 
-    net.registerResponseFilter((type, response) => {
-      if (response.status === 403 || response.status === 401) refreshLiveSignature(liveAwsSignature).catch(() => {});
-    });
-
-    if (!shakaErrorBound) {
-      shakaErrorBound = true;
-      shakaPlayer.addEventListener("error", (ev) => {
-        const detail = ev.detail;
-        const code = detail ? detail.code : 0;
-        if (code === 1001 && (detail.data?.[1] === 403 || detail.data?.[1] === 401)) {
-          refreshLiveSignature(liveAwsSignature)
-            .then(() => shakaPlayer && shakaPlayer.retryStreaming(1))
-            .catch(() => shakaPlayer && shakaPlayer.retryStreaming(1));
-          return;
-        }
-        const recoverable = [1002, 1003, 1004, 1006, 1007, 3016, 4000];
-        if (recoverable.includes(code)) { if (shakaPlayer) shakaPlayer.retryStreaming(1); return; }
-        console.error("Shaka Error:", detail);
-        updateStatus("Live Stream Error: " + (detail?.message || code), true);
+        if (isManifest && startParam) parts.push(`start=${startParam}`);
+        const sig = (liveAwsSignature || cleanSig).replace(/^[?&]+/, "");
+        if (sig) parts.push(sig);
+        request.uris[0] = parts.length ? `${basePath}?${parts.join("&")}` : basePath;
       });
-    }
 
-    const retry = { maxAttempts: 6, baseDelay: 600, backoffFactor: 1.5, fuzzFactor: 0.3, timeout: 15000 };
-    shakaPlayer.configure({
-      drm: { clearKeys: {} },
-      manifest: { disableVideo: false, defaultPresentationDelay: 6, retryParameters: retry, hls: { ignoreTextStreamFailures: true } },
-      streaming: {
-        bufferingGoal: 30, rebufferingGoal: 2, bufferBehind: 60, jumpLargeGaps: true, safeSeekOffset: 5,
-        stallEnabled: true, stallThreshold: 1.5, stallSkip: 0.5, retryParameters: retry,
-        failureCallback: () => { if (shakaPlayer) shakaPlayer.retryStreaming(5); }
-      }
-    });
-
-    video.addEventListener("loadedmetadata", () => updateLiveProgressUI(), { once: true });
-    updateStatus("Buffering...");
-    await shakaPlayer.load(finalUrl);
-    if ($("loader")) $("loader").style.display = "none";
-
-    const tracks = shakaPlayer.getVariantTracks();
-    availableQualities = [...new Set(tracks.map((t) => t.height))].filter(Boolean).sort((a, b) => b - a);
-    availableQualities.unshift(0);
-    buildQualityMenu();
-    startLiveTimersAndWatchdog();
-
-    try { await video.play(); togglePlayUI(true); }
-    catch (_) { togglePlayUI(false); controls.classList.remove("hidden"); }
-  }
-
-  /* ---------- PLAY: RECORDED MODE ---------- */
-  async function playRecorded(body) {
-    const d = body.data || body;
-    let videoUrl = d.video_url || d.url || body.video_url || body.url || "";
-    let signedUrl = d.signedUrl || body.signedUrl || "";
-
-    if (videoUrl.includes("youtube.com") || videoUrl.includes("youtu.be")) {
-      loadYouTubeIframe(videoUrl);
-      return;
-    }
-
-    let basePath = videoUrl;
-    if (videoUrl.includes("?")) {
-      const qi = videoUrl.indexOf("?");
-      basePath = videoUrl.substring(0, qi);
-      if (!signedUrl) signedUrl = videoUrl.substring(qi);
-    }
-    if (signedUrl && !signedUrl.startsWith("?")) signedUrl = "?" + signedUrl;
-    liveAwsSignature = signedUrl;
-
-    const manifestUrl = basePath.replace(/\.[^/.]+$/, ".m3u8") + liveAwsSignature;
-    const finalUrl = proxify(manifestUrl);
-
-    if (window.shaka && shaka.Player.isBrowserSupported()) {
-      if (!shakaPlayer) { shaka.polyfill.installAll(); shakaPlayer = new shaka.Player(video); }
-      shakaPlayer.getNetworkingEngine().clearAllRequestFilters();
-      shakaPlayer.getNetworkingEngine().clearAllResponseFilters();
-      shakaPlayer.getNetworkingEngine().registerRequestFilter((type, request) => {
-        const uri = request.uris[0];
-        const sig = liveAwsSignature;
-        if (sig && (uri.includes("Expires=") || uri.includes("Signature=") || uri.includes("Policy="))) {
-          request.uris[0] = replaceCloudFrontSignature(uri, sig);
-        }
-        if (!request.uris[0].includes("proxy.studyparcham.in")) {
-          request.uris[0] = proxify(request.uris[0]);
+      net.registerResponseFilter((type, response) => {
+        if (response.status === 403 || response.status === 401) {
+          refreshLiveSignature(liveAwsSignature).catch(() => {});
         }
       });
 
+      const retry = { maxAttempts: 6, baseDelay: 600, backoffFactor: 1.5, fuzzFactor: 0.3, timeout: 15000 };
       shakaPlayer.configure({
         drm: { clearKeys: {} },
-        manifest: { disableVideo: false, retryParameters: { maxAttempts: 8, baseDelay: 1000, backoffFactor: 1.25 } },
-        streaming: { bufferingGoal: 300, rebufferingGoal: 2, bufferBehind: 30, jumpLargeGaps: true, retryParameters: { maxAttempts: 8, baseDelay: 1000, backoffFactor: 1.25 } }
+        manifest: { disableVideo: false, defaultPresentationDelay: 6, retryParameters: retry, hls: { ignoreTextStreamFailures: true } },
+        streaming: {
+          bufferingGoal: 30, rebufferingGoal: 2, bufferBehind: 60,
+          jumpLargeGaps: true, safeSeekOffset: 5,
+          stallEnabled: true, stallThreshold: 1.5, stallSkip: 0.5,
+          retryParameters: retry,
+          failureCallback: () => { if (shakaPlayer) shakaPlayer.retryStreaming(5); }
+        }
       });
+
+      video.addEventListener("loadedmetadata", () => {
+        liveBadge.style.display = "inline-block";
+        updateLiveProgressUI();
+      }, { once: true });
 
       updateStatus("Buffering...");
       await shakaPlayer.load(finalUrl);
@@ -615,30 +481,101 @@
       availableQualities = [...new Set(tracks.map((t) => t.height))].filter(Boolean).sort((a, b) => b - a);
       availableQualities.unshift(0);
       buildQualityMenu();
-      applySavedProgress();
-      video.playbackRate = currentSpeed;
-      video.play().catch(() => {});
-    } else {
-      video.src = finalUrl;
-      if ($("loader")) $("loader").style.display = "none";
-      video.addEventListener("loadedmetadata", () => { applySavedProgress(); video.playbackRate = currentSpeed; }, { once: true });
-      video.play().catch(() => {});
+      startLiveTimersAndWatchdog();
+
+      try { await video.play(); togglePlayUI(true); }
+      catch (_) { togglePlayUI(false); controls.classList.remove("hidden"); }
+    } catch (err) {
+      if (!lastApiUsed && err && err.lastApiUsed) lastApiUsed = err.lastApiUsed;
+      if (!skipApi && lastApiUsed) {
+        console.warn(`API ${lastApiUsed} failed, switching to alternate...`, err);
+        return initPlayer(String(lastApiUsed));
+      }
+      if (err && err.message === "VIDEO_NOT_AVAILABLE") { showAddBatchPopup(); return; }
+      const msg = err?.message || (err?.code ? "Shaka Code " + err.code : JSON.stringify(err));
+      console.error("Live Player Init Error:", err);
+      updateStatus("Live Stream Error: " + msg, true);
     }
   }
 
-  /* ---------- LIVE PROGRESS UI ---------- */
+  function jumpToLiveEdgeIfOutOfRange() {
+    const r = shakaPlayer.seekRange();
+    if (r.end > r.start + 1 && (video.currentTime < r.start || video.currentTime > r.end)) {
+      video.currentTime = Math.max(r.start + 1, r.end - 3);
+    }
+  }
+
+  function onShakaError(ev) {
+    const detail = ev.detail;
+    const code = detail ? detail.code : 0;
+
+    if (code === 1001 && (detail.data?.[1] === 403 || detail.data?.[1] === 401)) {
+      console.warn(`Shaka Auth Error (${detail.data[1]}) - refreshing signature...`);
+      refreshLiveSignature(liveAwsSignature)
+        .then(() => shakaPlayer && shakaPlayer.retryStreaming(1))
+        .catch(() => shakaPlayer && shakaPlayer.retryStreaming(1));
+      return;
+    }
+
+    const recoverable = [1002, 1003, 1004, 1006, 1007, 3016, 4000];
+    if (recoverable.includes(code)) {
+      console.warn(`Shaka Recoverable Error ${code} - recovering...`);
+      if (shakaPlayer) {
+        shakaPlayer.retryStreaming(1);
+        if (shakaPlayer.isLive()) jumpToLiveEdgeIfOutOfRange();
+        video.play().catch(() => {});
+      }
+      return;
+    }
+
+    const msg = detail?.message || (code ? "Code: " + code : JSON.stringify(detail));
+    console.error("Shaka Error Event:", detail);
+    updateStatus(`Playback Error (${msg})`, true);
+  }
+
+  /* ---------- PROGRESS UI ---------- */
   function updateLiveProgressUI() {
-    if (isDragging || mode !== "live" || !shakaPlayer || !shakaPlayer.isLive) return;
-    try {
-      if (!shakaPlayer.isLive()) return;
+    if (isDragging) return;
+    const fill = $("progress-fill");
+    const cur = $("current-time");
+
+    if (shakaPlayer && shakaPlayer.isLive()) {
+      liveBadge.style.display = "inline-block";
       const r = shakaPlayer.seekRange();
       const total = Math.max(0, r.end - r.start);
       const pos = Math.max(0, video.currentTime - r.start);
       const behind = Math.max(0, r.end - video.currentTime);
-      const cur = $("current-time");
-      if (cur) cur.innerText = behind < 8 ? "LIVE" : "-" + formatTimeNum(behind);
-      if (total > 0 && progressFill) progressFill.style.width = Math.min(100, (pos / total) * 100) + "%";
-    } catch (_) {}
+      if ($("duration-time")) $("duration-time").innerText = "";
+
+      let elapsed = total;
+      if (elapsed < 60 && globalStartTimeUnix) {
+        const e = Math.floor(Date.now() / 1000) - globalStartTimeUnix;
+        if (e > 0 && e < 86400) elapsed = e;
+      }
+      liveBadge.innerHTML =
+        '<i class="fas fa-circle" style="font-size:8px;margin-right:4px;position:relative;top:-1px"></i>LIVE &bull; ' + formatTimeNum(elapsed);
+
+      if (behind < 8) { cur.innerText = "LIVE"; liveBadge.style.background = "#ef4444"; }
+      else { cur.innerText = "-" + formatTimeNum(behind); liveBadge.style.background = "#6b7280"; }
+
+      if (total > 0) {
+        fill.style.width = Math.min(100, Math.max(0, (pos / total) * 100)) + "%";
+        if (video.buffered && video.buffered.length > 0 && bufferFill) {
+          const bEnd = video.buffered.end(video.buffered.length - 1);
+          const bLen = Math.max(0, bEnd - r.start);
+          bufferFill.style.width = Math.min(100, (bLen / total) * 100) + "%";
+        }
+      } else fill.style.width = "100%";
+    } else {
+      const t = video.currentTime, d = video.duration;
+      cur.innerText = formatTimeNum(t);
+      if ($("duration-time")) $("duration-time").innerText = formatTimeNum(d);
+      if (d > 0) fill.style.width = (t / d) * 100 + "%";
+      if (video.buffered && video.buffered.length > 0 && bufferFill && d > 0) {
+        const bEnd = video.buffered.end(video.buffered.length - 1);
+        bufferFill.style.width = (bEnd / d) * 100 + "%";
+      }
+    }
   }
 
   function startLiveTimersAndWatchdog() {
@@ -646,7 +583,8 @@
     clearInterval(stallWatchdogTimer);
     liveUiTimer = setInterval(updateLiveProgressUI, 1000);
 
-    let lastTime = -1, stuckCount = 0;
+    let lastTime = -1;
+    let stuckCount = 0;
     stallWatchdogTimer = setInterval(() => {
       if (!video || video.paused || isDragging) { stuckCount = 0; return; }
       if (Math.abs(video.currentTime - lastTime) < 0.05) {
@@ -654,8 +592,12 @@
         if (stuckCount >= 3) {
           if (video.buffered && video.buffered.length > 0) {
             const bEnd = video.buffered.end(video.buffered.length - 1);
-            if (bEnd > video.currentTime + 0.6) { video.currentTime += 0.4; video.play().catch(() => {}); }
-            else if (shakaPlayer && shakaPlayer.isLive && shakaPlayer.isLive()) shakaPlayer.retryStreaming(0.5);
+            if (bEnd > video.currentTime + 0.6) {
+              video.currentTime += 0.4;
+              video.play().catch(() => {});
+            } else if (shakaPlayer && shakaPlayer.isLive()) {
+              shakaPlayer.retryStreaming(0.5);
+            }
           }
           stuckCount = 0;
         }
@@ -664,39 +606,25 @@
     }, 2000);
   }
 
-  /* ---------- NORMAL (recorded/VOD) time UI ---------- */
-  video.addEventListener("timeupdate", () => {
-    if (isDragging || mode === "live") return;
-    const t = video.currentTime, d = video.duration;
-    if ($("current-time")) $("current-time").innerText = formatTimeNum(t);
-    if (durationEl) durationEl.innerText = formatTimeNum(d);
-    if (d > 0) {
-      const pct = (t / d) * 100;
-      if (progressFill) progressFill.style.width = pct + "%";
-      if (Math.floor(t) % 2 === 0) saveProgress(childId, t, pct);
-    }
-    if (video.buffered && video.buffered.length > 0 && bufferFill && d > 0) {
-      const bEnd = video.buffered.end(video.buffered.length - 1);
-      bufferFill.style.width = (bEnd / d) * 100 + "%";
-    }
-  });
-
-  /* ---------- PROGRESS DRAG (works for both modes) ---------- */
+  /* ---------- PROGRESS DRAG ---------- */
   function ratioFromX(clientX) {
     const rect = progressWrapper.getBoundingClientRect();
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
   }
+
   function updateProgressDrag(clientX) {
     const ratio = ratioFromX(clientX);
-    if (progressFill) progressFill.style.width = ratio * 100 + "%";
-    if (mode === "live" && shakaPlayer && shakaPlayer.isLive && shakaPlayer.isLive()) {
+    $("progress-fill").style.width = ratio * 100 + "%";
+    if (shakaPlayer && shakaPlayer.isLive()) {
       const r = shakaPlayer.seekRange();
-      const behind = r.end - (r.start + ratio * (r.end - r.start));
-      if ($("current-time")) $("current-time").innerText = behind < 8 ? "LIVE" : "-" + formatTimeNum(behind);
+      const target = r.start + ratio * (r.end - r.start);
+      const behind = r.end - target;
+      $("current-time").innerText = behind < 8 ? "LIVE" : "-" + formatTimeNum(behind);
     } else if (video.duration) {
-      if ($("current-time")) $("current-time").innerText = formatTimeNum(ratio * video.duration);
+      $("current-time").innerText = formatTimeNum(ratio * video.duration);
     }
   }
+
   progressWrapper.addEventListener("pointerdown", (e) => {
     isDragging = true;
     if (progressThumb) progressThumb.style.display = "block";
@@ -709,7 +637,7 @@
     isDragging = false;
     if (!progressWrapper.matches(":hover") && progressThumb) progressThumb.style.display = "none";
     const ratio = ratioFromX(e.clientX);
-    if (mode === "live" && shakaPlayer && shakaPlayer.isLive && shakaPlayer.isLive()) {
+    if (shakaPlayer && shakaPlayer.isLive()) {
       const r = shakaPlayer.seekRange();
       const start = r.start + 1;
       const end = Math.max(start, r.end - 3);
@@ -736,12 +664,14 @@
 
   wrapper.addEventListener("pointerdown", (e) => {
     if (isClickOnControls(e) || isDragging) return;
-    touchStartX = e.clientX; touchStartY = e.clientY;
+    touchStartX = e.clientX;
+    touchStartY = e.clientY;
     longPressTimeout = setTimeout(() => {
       isLongPressing = true;
       video.playbackRate = 2;
       if (speedIndicator) speedIndicator.classList.add("active");
-    }, 450);
+      hideControls();
+    }, 500);
   });
 
   wrapper.addEventListener("pointerup", (e) => {
@@ -753,7 +683,7 @@
       isLongPressing = false;
       return;
     }
-    if (Math.abs(e.clientX - touchStartX) > 15 || Math.abs(e.clientY - touchStartY) > 15) return;
+    if (Math.abs(e.clientX - touchStartX) > 10 || Math.abs(e.clientY - touchStartY) > 10) return;
 
     const now = Date.now();
     const diff = now - lastTapTime;
@@ -766,8 +696,13 @@
       ripple.className = "ripple-animation";
       ripple.style.left = e.clientX - rect.left + "px";
       ripple.style.top = e.clientY - rect.top + "px";
-      if (x < rect.width / 2) { ripple.innerHTML = '<span class="ripple-text"><i class="fas fa-backward"></i> 10s</span>'; seekVideo(-10); }
-      else { ripple.innerHTML = '<span class="ripple-text">10s <i class="fas fa-forward"></i></span>'; seekVideo(10); }
+      if (x < rect.width / 3) {
+        ripple.innerHTML = '<span class="ripple-text"><i class="fas fa-backward"></i> 10s</span>';
+        seekVideo(-10);
+      } else {
+        ripple.innerHTML = '<span class="ripple-text">10s <i class="fas fa-forward"></i></span>';
+        seekVideo(10);
+      }
       wrapper.appendChild(ripple);
       setTimeout(() => ripple.remove(), 500);
       showControls();
@@ -775,8 +710,12 @@
       lastTapTime = now;
       singleTapTimeout = setTimeout(() => {
         const settings = $("settings-float");
-        if (settings && settings.classList.contains("active")) { settings.classList.remove("active"); lastTapTime = 0; return; }
-        controls.classList.contains("hidden") ? showControls() : hideControls();
+        if (settings && settings.classList.contains("active")) {
+          settings.classList.remove("active");
+          lastTapTime = 0;
+          return;
+        }
+        if (controls.classList.contains("hidden")) showControls(); else hideControls();
         lastTapTime = 0;
       }, 300);
     }
@@ -793,64 +732,64 @@
   wrapper.addEventListener("pointercancel", cancelInteractions);
   wrapper.addEventListener("pointerleave", cancelInteractions);
 
-  /* ---------- KEYBOARD SHORTCUTS ---------- */
-  document.addEventListener("keydown", (e) => {
-    const tag = e.target.tagName ? e.target.tagName.toLowerCase() : "";
-    if (tag === "input" || tag === "textarea" || e.ctrlKey || e.metaKey || e.altKey) return;
-    const k = e.key.toLowerCase();
-    if (e.code === "Space" || k === "k") { e.preventDefault(); togglePlay(); showControls(); }
-    else if (e.code === "ArrowRight" || k === "l") { e.preventDefault(); seekVideo(10); showControls(); }
-    else if (e.code === "ArrowLeft" || k === "j") { e.preventDefault(); seekVideo(-10); showControls(); }
-    else if (k === "m") { video.muted = !video.muted; if ($("vol-icon")) $("vol-icon").className = "fas " + (video.muted ? "fa-volume-mute" : "fa-volume-up"); }
-    else if (k === "f") { if ($("fullscreen-btn")) $("fullscreen-btn").click(); }
-  });
-
   /* ---------- PLAY / CONTROLS ---------- */
   function togglePlayUI(playing) {
     const html = playing ? '<i class="fas fa-pause"></i>' : '<i class="fas fa-play" style="margin-left:8px;"></i>';
     if ($("play-btn")) $("play-btn").innerHTML = html;
     if ($("center-play-btn")) $("center-play-btn").innerHTML = html;
   }
-  function togglePlay() { if (video.paused) video.play().catch(() => {}); else video.pause(); }
-  function showControls() {
-    controls.classList.remove("hidden");
-    if (topBar) topBar.classList.remove("hidden");
-    startHideTimer();
+
+  function togglePlay() {
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
   }
+
+  function showControls() { controls.classList.remove("hidden"); startHideTimer(); }
+
   function hideControls() {
-    if ($("sheet-overlay").classList.contains("active") || $("settings-float").classList.contains("active") || video.paused) return;
+    if ($("sheet-overlay").classList.contains("active") ||
+        $("settings-float").classList.contains("active") || video.paused) return;
     controls.classList.add("hidden");
-    if (topBar) topBar.classList.add("hidden");
   }
-  function startHideTimer() { clearTimeout(hideTimeout); if (!video.paused) hideTimeout = setTimeout(hideControls, 3500); }
+
+  function startHideTimer() {
+    clearTimeout(hideTimeout);
+    if (!video.paused) hideTimeout = setTimeout(hideControls, 3000);
+  }
+
   function seekVideo(delta) {
-    if (mode === "live" && shakaPlayer && shakaPlayer.isLive && shakaPlayer.isLive()) {
+    if (shakaPlayer && shakaPlayer.isLive()) {
       const r = shakaPlayer.seekRange();
-      const start = r.start + 1, end = Math.max(start, r.end - 3);
+      const start = r.start + 1;
+      const end = Math.max(start, r.end - 3);
       video.currentTime = Math.min(end, Math.max(start, video.currentTime + delta));
-    } else { video.currentTime += delta; }
+    } else {
+      video.currentTime += delta;
+    }
   }
   window.seekVideo = seekVideo;
 
   video.addEventListener("play", () => { startHideTimer(); togglePlayUI(true); });
-  video.addEventListener("pause", () => { togglePlayUI(false); showControls(); });
+  video.addEventListener("pause", () => { clearTimeout(hideTimeout); controls.classList.remove("hidden"); togglePlayUI(false); });
   video.addEventListener("playing", () => { if ($("loader")) $("loader").style.display = "none"; togglePlayUI(true); });
   video.addEventListener("canplay", () => { if ($("loader")) $("loader").style.display = "none"; });
+  video.addEventListener("timeupdate", updateLiveProgressUI);
   video.addEventListener("waiting", () => {
-    const l = $("loader"); if (l) { l.style.background = "transparent"; l.style.display = "flex"; }
-    const st = $("status-text"); if (st) { st.innerText = ""; st.style.display = "none"; }
+    const l = $("loader");
+    if (l) { l.style.background = "transparent"; l.style.display = "flex"; }
+    const st = $("status-text");
+    if (st) { st.innerText = ""; st.style.display = "none"; }
   });
 
-  if ($("center-play-btn")) $("center-play-btn").addEventListener("click", (e) => { e.stopPropagation(); togglePlay(); showControls(); });
-  if ($("play-btn")) $("play-btn").addEventListener("click", togglePlay);
-  if ($("btn-skip-back")) $("btn-skip-back").addEventListener("click", () => seekVideo(-10));
-  if ($("btn-skip-fwd")) $("btn-skip-fwd").addEventListener("click", () => seekVideo(10));
-  if ($("btn-back")) $("btn-back").addEventListener("click", () => window.close());
-  if ($("btn-mute")) $("btn-mute").addEventListener("click", () => {
+  $("center-play-btn").addEventListener("click", (e) => { e.stopPropagation(); togglePlay(); showControls(); });
+  $("play-btn").addEventListener("click", togglePlay);
+  $("btn-skip-back").addEventListener("click", () => seekVideo(-10));
+  $("btn-skip-fwd").addEventListener("click", () => seekVideo(10));
+  $("btn-mute").addEventListener("click", () => {
     video.muted = !video.muted;
-    if ($("vol-icon")) $("vol-icon").className = "fas " + (video.muted ? "fa-volume-mute" : "fa-volume-up");
+    $("vol-icon").className = video.muted ? "fas fa-volume-mute" : "fas fa-volume-up";
   });
-  if ($("fullscreen-btn")) $("fullscreen-btn").addEventListener("click", async () => {
+  $("fullscreen-btn").addEventListener("click", async () => {
     const el = $("video-wrapper");
     if (!document.fullscreenElement) {
       if (el.requestFullscreen) await el.requestFullscreen();
@@ -864,27 +803,26 @@
   /* ---------- SETTINGS MENUS ---------- */
   function toggleSettings() {
     const el = $("settings-float");
-    if (el.classList.contains("active")) { el.classList.remove("active"); startHideTimer(); }
-    else { el.classList.add("active"); clearTimeout(hideTimeout); showMainMenu(); }
+    if (el.classList.contains("active")) el.classList.remove("active");
+    else { el.classList.add("active"); showMainMenu(); }
   }
   function showMainMenu() {
     document.querySelectorAll(".settings-menu-panel").forEach((p) => p.classList.remove("active"));
     $("menu-main").classList.add("active");
-    if ($("settings-back-btn")) $("settings-back-btn").style.display = "none";
+    $("settings-back-btn").style.display = "none";
   }
   function openSubMenu(id) {
     document.querySelectorAll(".settings-menu-panel").forEach((p) => p.classList.remove("active"));
     $(id).classList.add("active");
-    if ($("settings-back-btn")) $("settings-back-btn").style.display = "flex";
-    if (id === "menu-speed") buildSpeedMenu();
+    $("settings-back-btn").style.display = "flex";
   }
   window.openSubMenu = openSubMenu;
-  if ($("btn-settings")) $("btn-settings").addEventListener("click", toggleSettings);
-  if ($("settings-back-btn")) $("settings-back-btn").addEventListener("click", showMainMenu);
+  window.toggleSettings = toggleSettings;
+  $("btn-settings").addEventListener("click", toggleSettings);
+  $("settings-back-btn").addEventListener("click", showMainMenu);
 
   function buildSpeedMenu() {
     const menu = $("menu-speed");
-    if (!menu) return;
     menu.innerHTML = "";
     speeds.forEach((s) => {
       const label = s === 1 ? "Normal" : s + "x";
@@ -894,27 +832,21 @@
       item.onclick = () => setSpeed(s);
       menu.appendChild(item);
     });
-    updateSpeedUI();
+    if ($("speed-val-menu")) $("speed-val-menu").innerText = currentSpeed === 1 ? "Normal" : currentSpeed + "x";
+    if ($("speed-val-display")) $("speed-val-display").innerText = currentSpeed === 1 ? "1x" : currentSpeed + "x";
   }
   function setSpeed(s) {
     currentSpeed = s;
     video.playbackRate = s;
     buildSpeedMenu();
-    setTimeout(toggleSettings, 150);
+    setTimeout(toggleSettings, 200);
   }
-  function updateSpeedUI() {
-    const label = currentSpeed === 1 ? "Normal" : currentSpeed + "x";
-    const short = currentSpeed === 1 ? "1x" : currentSpeed + "x";
-    if ($("speed-val-menu")) $("speed-val-menu").innerText = label;
-    if ($("speed-val-display")) $("speed-val-display").innerText = short;
-  }
-  window.setSpeed = setSpeed;
 
   function buildQualityMenu() {
     const menu = $("menu-quality");
     if (!menu) return;
     menu.innerHTML = "";
-    const current = $("quality-val-display") ? $("quality-val-display").innerText : "Auto";
+    const current = $("quality-val-display").innerText;
     availableQualities.forEach((q) => {
       const label = q === 0 ? "Auto" : q + "p";
       const selected = label === current || (current === "Auto" && q === 0);
@@ -927,33 +859,53 @@
   }
   function setQuality(q) {
     if (!shakaPlayer) return;
-    if (q === 0) { shakaPlayer.configure({ abr: { enabled: true } }); if ($("quality-val-display")) $("quality-val-display").innerText = "Auto"; }
-    else {
+    if (q === 0) {
+      shakaPlayer.configure({ abr: { enabled: true } });
+      $("quality-val-display").innerText = "Auto";
+    } else {
       shakaPlayer.configure({ abr: { enabled: false } });
       const track = shakaPlayer.getVariantTracks().find((t) => t.height === q);
       if (track) shakaPlayer.selectVariantTrack(track, true);
-      if ($("quality-val-display")) $("quality-val-display").innerText = q + "p";
+      $("quality-val-display").innerText = q + "p";
     }
     buildQualityMenu();
-    setTimeout(toggleSettings, 150);
+    setTimeout(toggleSettings, 200);
   }
 
-  /* ---------- PANELS (chat / slides / notes) ---------- */
+  /* ---------- PANELS (chat / slides / polls) ---------- */
   function openPanel(id) {
-    if ($("settings-float")) $("settings-float").classList.remove("active");
+    controls.classList.add("hidden");
+    $("settings-float").classList.remove("active");
     document.querySelectorAll(".bottom-sheet").forEach((p) => p.classList.remove("show"));
     const panel = $(id);
     if (panel) panel.classList.add("show");
     $("sheet-overlay").classList.add("active");
-    if (id === "menu-panel") loadNotesData();
+
+    if (id === "menu-panel" && typeof window.loadNotesData === "function") window.loadNotesData();
     if (id === "timeline-panel") loadSlides();
-    if (id === "chat-panel") loadComments();
+
+    if (id === "chat-panel") {
+      loadLiveChat();
+      clearInterval(liveChatInterval);
+      liveChatInterval = setInterval(() => loadLiveChat(true), 5000);
+    } else clearInterval(liveChatInterval);
+
+    if (id === "poll-panel") {
+      if (typeof window.loadActivePoll === "function") window.loadActivePoll();
+      clearInterval(activePollInterval);
+      activePollInterval = setInterval(() => {
+        if (typeof window.loadActivePoll === "function") window.loadActivePoll();
+      }, 5000);
+    } else clearInterval(activePollInterval);
   }
+
   function closePanels(e, force = false) {
     if (force || (e && e.target && e.target.id === "sheet-overlay")) {
-      $("sheet-overlay").classList.remove("active");
       document.querySelectorAll(".bottom-sheet").forEach((p) => p.classList.remove("show"));
-      startHideTimer();
+      $("sheet-overlay").classList.remove("active");
+      clearInterval(liveChatInterval);
+      clearInterval(activePollInterval);
+      showControls();
     }
   }
   window.openPanel = openPanel;
@@ -961,40 +913,46 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     const bind = (id, fn) => { const el = $(id); if (el) el.addEventListener("click", fn); };
-    bind("btn-more-menu", () => openPanel("menu-panel"));
-    bind("btn-timeline", () => openPanel("timeline-panel"));
+    bind("btn-more-menu", (e) => { e.stopPropagation(); openPanel("menu-panel"); });
+    bind("btn-timeline", (e) => { e.stopPropagation(); openPanel("timeline-panel"); });
     bind("btn-chat", () => openPanel("chat-panel"));
     bind("btn-menu-chat", () => openPanel("chat-panel"));
     bind("sheet-overlay", closePanels);
     bind("close-chat", () => closePanels(null, true));
-    bind("close-timeline", () => closePanels(null, true));
-    bind("btn-copy-link", () => { navigator.clipboard.writeText(window.location.href); closePanels(null, true); });
   });
 
-  /* ---------- NOTES / SLIDES / COMMENTS (needs global ParchamCore from core.js) ---------- */
-  async function loadNotesData() {
-    if (!batchId || !schId || !subjectId) return;
+  /* ---------- LIVE CHAT (needs global ParchamCore) ---------- */
+  async function loadLiveChat(isUpdate = false) {
+    if (!conversationId) return;
+    const box = $("chat-messages");
+    if (!isUpdate && box) {
+      box.innerHTML = '<div class="text-center text-muted mt-5"><i class="fas fa-circle-notch fa-spin fs-4 mb-2"></i><br>Connecting Live Chat...</div>';
+    }
     try {
       if (typeof window.ParchamCore !== "function") return;
-      const res = await window.ParchamCore("pw_sch_cntnt", { batchId, subjectId, skip: 0, limit: 100, contentType: "ALL", tagId: "" });
-      if (res && res.data) {
-        const match = res.data.find((item) => {
-          const d = item.data || item;
-          return item._id === schId || d._id === schId || d.scheduleId?.id === schId || d.videoDetails?.id === schId;
+      const res = await window.ParchamCore("pw_chat_get", {
+        conversationId, limit: 50, lastSeenId: lastCommentId
+      });
+      if (res && res.success && res.data && res.data.length > 0) {
+        const list = res.data.slice().reverse();
+        let html = "";
+        list.forEach((c) => {
+          const name = c.user?.firstName || c.createdBy?.name || "Student";
+          html += `<div class="comment-box"><div class="c-name"><span>${escapeHtml(name)}</span></div><div class="c-text">${escapeHtml(c.message || c.text || "")}</div></div>`;
         });
-        if (match) {
-          const d = match.data || match;
-          const hw = d.homeworkIds?.[0]?.attachmentIds?.[0];
-          if (hw) {
-            notesPdfUrl = (hw.baseUrl || "https://static.pw.live/") + (hw.key || "");
-            const btn = $("menu-notes-btn");
-            if (btn) { btn.style.display = "flex"; btn.onclick = () => { closePanels(null, true); window.open(notesPdfUrl, "_blank"); }; }
-          }
-        }
+        lastCommentId = list[list.length - 1]._id;
+        if (!isUpdate) box.innerHTML = html;
+        else box.insertAdjacentHTML("beforeend", html);
+        box.scrollTop = box.scrollHeight;
+      } else if (!isUpdate && (!res || !res.data || res.data.length === 0)) {
+        box.innerHTML = '<div class="text-center text-muted mt-4">Say hi! You are the first here.</div>';
       }
-    } catch (_) {}
+    } catch (e) {
+      console.error("Live Chat Error", e);
+    }
   }
 
+  /* ---------- SLIDES / TIMELINE (needs global ParchamCore) ---------- */
   async function loadSlides() {
     if (slidesLoaded || !batchId || !schId || !subjectId) return;
     const grid = $("timeline-grid");
@@ -1006,7 +964,9 @@
       if (res && res.data && res.data.slides && res.data.slides.length > 0) {
         renderTimelineMarkers(res.data.slides);
         slidesLoaded = true;
-      } else grid.innerHTML = "<div class='text-center w-100 mt-4'>No slides available.</div>";
+      } else {
+        grid.innerHTML = "<div class='text-center w-100 mt-4'>No slides available.</div>";
+      }
     } catch (_) {
       grid.innerHTML = "<div class='text-center w-100 mt-4 text-danger'>Failed to load slides.</div>";
     }
@@ -1017,19 +977,28 @@
     const markers = $("slide-markers");
     const grid = $("timeline-grid");
     if (!markers || !grid) return;
+
     const build = () => {
-      const total = mode === "live" && shakaPlayer && shakaPlayer.isLive && shakaPlayer.isLive() ? shakaPlayer.seekRange().end : video.duration;
-      if (!total || total <= 0 || !isFinite(total)) return;
-      markers.innerHTML = ""; grid.innerHTML = "";
+      const total = shakaPlayer && shakaPlayer.isLive() ? shakaPlayer.seekRange().end : video.duration;
+      if (total <= 0 || !isFinite(total)) return;
+      markers.innerHTML = "";
+      grid.innerHTML = "";
       slides.forEach((s, i) => {
         const ts = parseInt(s.timeStamp, 10);
         let pct = (ts / total) * 100;
-        if (pct > 100) return;
+        if (pct > 100) pct = 100;
+
         const m = document.createElement("div");
         m.className = "slide-marker";
         m.style.left = pct + "%";
-        m.onclick = (e) => { e.stopPropagation(); video.currentTime = ts; video.play().catch(() => {}); togglePlayUI(true); };
+        m.onclick = (e) => {
+          e.stopPropagation();
+          video.currentTime = ts;
+          video.play().catch(() => {});
+          togglePlayUI(true);
+        };
         markers.appendChild(m);
+
         const img = s.img?.baseUrl ? s.img.baseUrl + s.img.key : CFG.fallbackSlideImg;
         grid.innerHTML += `
           <div class="slide-card" onclick="seekVideo(${ts - video.currentTime}); closePanels(null, true)">
@@ -1038,37 +1007,11 @@
           </div>`;
       });
     };
+
     if (video.readyState >= 1) build();
     else video.addEventListener("loadedmetadata", build, { once: true });
+    if (shakaPlayer && shakaPlayer.isLive()) setInterval(build, 60000);
   }
-
-  async function loadComments(isMore = false) {
-    if (!schId) return;
-    if (!isMore && commentsLoaded) return;
-    const box = $("chat-messages");
-    if (!isMore) { box.innerHTML = '<div class="text-center text-muted mt-5"><i class="fas fa-circle-notch fa-spin fs-4 mb-2"></i><br>Loading Comments...</div>'; lastCommentId = ""; }
-    try {
-      if (typeof window.ParchamCore !== "function") throw new Error();
-      const res = await window.ParchamCore("pw_vid_cmnts", { schId, lastSeenId: isMore && lastCommentId ? lastCommentId : "" });
-      if (res && res.success && res.data && res.data.length > 0) {
-        let html = "";
-        res.data.forEach((c) => {
-          const name = c.user?.firstName || c.createdBy?.name || "Student";
-          const time = new Date(c.createdAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
-          html += `<div class="comment-box"><div class="c-name"><span>${escapeHtml(name)}</span><span>${time}</span></div><div class="c-text">${escapeHtml(c.message || c.text || "")}</div></div>`;
-        });
-        lastCommentId = res.data[res.data.length - 1]._id;
-        if (!isMore) box.innerHTML = html;
-        else box.insertAdjacentHTML("beforeend", html);
-        commentsLoaded = true;
-      } else if (!isMore && !lastCommentId) {
-        box.innerHTML = '<div class="text-center text-muted mt-4">No comments found.</div>';
-      }
-    } catch (_) {
-      if (!isMore) box.innerHTML = '<div class="text-center mt-4"><span class="text-danger">Failed to load comments.</span></div>';
-    }
-  }
-  if ($("load-more-btn")) $("load-more-btn").addEventListener("click", () => loadComments(true));
 
   /* ---------- START ---------- */
   buildSpeedMenu();
