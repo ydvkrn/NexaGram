@@ -250,7 +250,7 @@
   // ==========================================
   const PROXY_URL = "https://proxycdnpw.btfcompany1.workers.dev/?url="; // <-- Apna Worker URL yahan paste karein!
 
-  const RAW_STREAM_URL = "https://pw.studyparcham.in/api/stream?batchId=698ec4d979fb4aa23c1fd2c3&videoId=6afbfdfb154ad94db7655d65";
+  const RAW_STREAM_URL = "https://verify.btfcompany1.workers.dev/api/stream?batchId=698ec4d979fb4aa23c1fd2c3&videoId=6afbfdfb154ad94db7655d65"; // reverse-proxied by the verify Worker
 
   const proxify = (url) => PROXY_URL ? `${PROXY_URL}${encodeURIComponent(url)}` : url;
 
