@@ -3,7 +3,7 @@
 // Preserves the JSON action contract sent by core.js and forwards it to the
 // user's configured Worker. This does not replace or bypass upstream access rules.
 
-const WORKER_API_URL = "https://verify.btfcompany1.workers.dev/";
+const WORKER_API_URL = "https://verify.btfcompany1.workers.dev/api/data";
 
 export async function onRequest({ request }) {
   if (request.method === "OPTIONS") {
