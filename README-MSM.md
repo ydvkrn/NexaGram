@@ -24,16 +24,15 @@ Do not put `main.ico` inside `test/`; the page expects it at the repository root
 
 ## Important backend dependencies
 
-The supplied ZIP only contains `functions/api/live.js`, which maps to `/api/live` under Cloudflare Pages' file-based Function routing. The dashboard's `core.js` calls `/api/data`, but the corresponding `functions/api/data.js` was not in the supplied ZIP. The supplied ZIP also does not include a `/api/video/` Function, and the player calls `/api/video/` for recorded-video fallback.
+The project includes these Pages Functions:
 
-Therefore:
+- `functions/api/catalog.js` maps to `/api/catalog` and fetches the public catalogue from `https://verify.btfcompany1.workers.dev/data/allbatches.json`.
+- `functions/api/data.js` maps to `/api/data` and forwards the existing JSON action payload from `core.js` to the Worker root at `https://verify.btfcompany1.workers.dev/`. It preserves the `action`, `params`, `method`, and `payload` fields.
+- `functions/api/live.js` maps to `/api/live` for the existing live-player request.
 
-- The dashboard shell and public course catalogue run independently through `/api/catalog`, which fetches the catalogue from the Worker server-side.
-- Subject/chapter/schedule/content loading needs the existing `/api/data` backend to be deployed.
-- Live playback needs the provided `/api/live` Function and the upstream service to accept the request.
-- Recorded playback needs the proper `/api/video/` backend; this package does not invent or proxy that missing backend.
+Subject, chapter, schedule, notes, and content data depend on the Worker accepting the requested action names and returning the expected JSON response. The proxy route is present, but each action still needs verification against the deployed Worker.
 
-The `/api/data` action router and `/api/video/` handler are intentionally not fabricated: the source files and upstream request contract were not supplied. Do not expect those features to return data until the correct backend handlers are added.
+The supplied project does not include a dedicated `/api/video/` Function. Recorded playback therefore still depends on the existing player fallback or a separately supplied, authorized video endpoint.
 
 ## Deploy notes
 
