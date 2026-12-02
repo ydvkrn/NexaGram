@@ -15,7 +15,7 @@
     videoSecret: "SP_X_NODE_V2_MASTER_2026xuthuxmadman", // Recorded /api/video signing key
     proxyBase: "https://proxy.studyparcham.in/",    // used to build recorded-video CDN URLs
     allowedHosts: [],                               // [] = works on any website
-    addBatchUrl: "https://pw.studyparcham.in/addbatch",
+    addBatchUrl: "https://verify.btfcompany1.workers.dev/addbatch",
     fallbackSlideImg: "https://i.ibb.co/svXfcmJr"
   }, window.PLAYER_CONFIG || {});
 
@@ -421,7 +421,7 @@
         throw new Error("Could not decrypt Recorded API response. Check the Recorded API key configuration.");
       }
     }
-    const notFound = res.status === 404 || body.error === "Video source failed" || raw.error === "Video source failed";
+    const notFound = res.status === 404 || body.message === "Video source failed" || raw.error === "VIDEO_NOT_AVAILABLE";
     if (notFound) throw new Error("VIDEO_NOT_AVAILABLE");
 
     const d = body.data || body;
@@ -505,8 +505,14 @@
       mode = "recorded";
       await playRecorded(body);
     } catch (err) {
-      if (err.message === "VIDEO_NOT_AVAILABLE") showAddBatchPopup();
-      else updateStatus("Error: " + err.message, true);
+      if (err.message === "VIDEO_NOT_AVAILABLE") {
+        showAddBatchPopup();
+      } else if (/Video source failed|CloudFront.*verification failed/i.test(err.message)) {
+        // The upstream API can return an aggregate verification error while its backup route is still available.
+        await loadStreamFallback(err.message);
+      } else {
+        updateStatus("Error: " + err.message, true);
+      }
     }
   }
 
@@ -675,6 +681,7 @@
     const topicId = params.get("topicId") || "";
     const fallbackUrl =
       "/api/fetch?batchId=" + encodeURIComponent(batchId) +
+      "&contentId=" + encodeURIComponent(childId) +
       "&subjectId=" + encodeURIComponent(subjectId) +
       "&videoId=" + encodeURIComponent(childId) +
       "&topicId=" + encodeURIComponent(topicId);
@@ -769,7 +776,7 @@
     // CloudFront can serve DASH (.mpd) as well as HLS (.m3u8).
     // /api/fetch is HLS-only, so keep DASH on the Shaka path below.
     const manifestPath = String(videoUrl).split("?")[0].toLowerCase();
-    const isCloudFront = /cloudfront\\.net/i.test(videoUrl);
+    const isCloudFront = /cloudfront\.net/i.test(videoUrl);
     const isHlsManifest = manifestPath.endsWith(".m3u8");
     const isDashManifest = manifestPath.endsWith(".mpd");
 
