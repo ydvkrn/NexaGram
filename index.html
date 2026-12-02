@@ -1,109 +1,235 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#101827">
-  <meta name="description" content="MSM Study — your focused learning dashboard.">
-  <title>MSM Study | Learning Dashboard</title>
-  <link rel="icon" href="/main.ico" type="image/x-icon">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <style>
-    :root{--bg:#f4f6fb;--surface:#fff;--ink:#152238;--muted:#718096;--line:#e7ebf2;--nav:#111c2e;--nav2:#192840;--blue:#3977f6;--teal:#18a999;--orange:#f39a42;--red:#e45b69;--shadow:0 12px 34px rgba(18,35,61,.07);--radius:20px}
-    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font-family:'DM Sans',sans-serif;min-height:100vh}button,input{font:inherit}button{cursor:pointer}.app{min-height:100vh}.sidebar{position:fixed;inset:0 auto 0 0;width:258px;background:linear-gradient(180deg,var(--nav),#0d1727);color:#fff;padding:25px 17px;display:flex;flex-direction:column;z-index:20}.brand{display:flex;align-items:center;gap:12px;padding:0 10px 30px}.brand img{width:42px;height:42px;object-fit:contain;border-radius:12px;background:#fff;padding:4px}.brand-fallback{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,#4f83ff,#20b99c);font:800 18px Manrope;color:white}.brand-name{font:800 19px Manrope;letter-spacing:-.5px}.brand-sub{font-size:11px;color:#91a1b8;margin-top:2px;letter-spacing:1.5px;text-transform:uppercase}.nav-label{padding:14px 12px 8px;color:#74869f;font-size:10px;letter-spacing:1.6px;font-weight:800;text-transform:uppercase}.nav-link{display:flex;align-items:center;gap:13px;width:100%;padding:12px 13px;margin:3px 0;border:0;border-radius:12px;background:transparent;color:#b8c5d8;text-align:left;font-weight:600;font-size:14px;transition:.2s}.nav-link .ni{width:22px;text-align:center;font-size:17px}.nav-link:hover,.nav-link.active{background:rgba(90,137,226,.17);color:#fff}.nav-link.active{box-shadow:inset 3px 0 #69a0ff}.side-bottom{margin-top:auto;padding:14px 10px 3px;border-top:1px solid rgba(255,255,255,.09);color:#7f91aa;font-size:11px;line-height:1.6}.side-bottom b{color:#dce7f7}.main{margin-left:258px;min-height:100vh}.topbar{height:78px;padding:0 38px;background:rgba(255,255,255,.88);backdrop-filter:blur(16px);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:15}.crumb{font-size:13px;color:var(--muted)}.crumb b{color:var(--ink)}.top-actions{display:flex;align-items:center;gap:13px}.searchbox{height:42px;width:min(330px,38vw);display:flex;align-items:center;gap:9px;background:#f4f6fa;border:1px solid #e8edf4;border-radius:12px;padding:0 13px}.searchbox span{color:#94a1b4}.searchbox input{border:0;outline:0;background:transparent;width:100%;font-size:13px;color:var(--ink)}.status-pill{display:flex;align-items:center;gap:7px;padding:9px 12px;border:1px solid #d8f1e9;background:#f0fbf7;color:#16866e;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap}.dot{width:7px;height:7px;background:#19b88c;border-radius:50%;box-shadow:0 0 0 4px rgba(25,184,140,.11)}.mobile-menu{display:none;border:0;background:transparent;font-size:22px;color:var(--ink)}.content{max-width:1500px;margin:0 auto;padding:31px 38px 60px}.hero{position:relative;overflow:hidden;border-radius:25px;padding:34px 38px;min-height:220px;background:linear-gradient(112deg,#14243d 0%,#1d3d67 55%,#236a75 100%);color:#fff;box-shadow:0 18px 40px rgba(24,51,86,.16)}.hero:before,.hero:after{content:"";position:absolute;border-radius:50%;pointer-events:none}.hero:before{width:310px;height:310px;right:8%;top:-190px;border:1px solid rgba(255,255,255,.12);box-shadow:0 0 0 28px rgba(255,255,255,.025),0 0 0 60px rgba(255,255,255,.025)}.hero:after{width:250px;height:250px;right:-65px;bottom:-180px;background:rgba(68,199,176,.16);filter:blur(2px)}.hero-copy{position:relative;z-index:1;max-width:620px}.eyebrow{color:#8fe5d1;text-transform:uppercase;letter-spacing:2px;font-size:10px;font-weight:800}.hero h1{font:800 clamp(27px,3vw,39px) Manrope;margin:12px 0 9px;letter-spacing:-1.2px}.hero p{color:#c5d3e5;margin:0;max-width:530px;line-height:1.65;font-size:14px}.hero-actions{display:flex;gap:10px;margin-top:23px;flex-wrap:wrap}.btn{border:0;border-radius:11px;padding:11px 16px;font-weight:800;font-size:12px;transition:.18s}.btn:hover{transform:translateY(-1px)}.btn-light{background:#fff;color:#15304c}.btn-glass{background:rgba(255,255,255,.11);color:#fff;border:1px solid rgba(255,255,255,.2)}.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:21px 0 31px}.stat{padding:17px 19px;background:var(--surface);border:1px solid var(--line);border-radius:17px;display:flex;align-items:center;gap:13px;box-shadow:0 4px 15px rgba(18,35,61,.025)}.stat-icon{width:42px;height:42px;display:grid;place-items:center;border-radius:13px;font-size:19px}.stat:nth-child(1) .stat-icon{background:#edf3ff;color:#3977f6}.stat:nth-child(2) .stat-icon{background:#eaf9f5;color:#15977f}.stat:nth-child(3) .stat-icon{background:#fff4e8;color:#dd8731}.stat strong{display:block;font:800 21px Manrope}.stat small{display:block;color:var(--muted);font-size:11px;margin-top:3px}.section-head{display:flex;justify-content:space-between;align-items:end;gap:15px;margin:28px 0 16px}.section-head h2{font:800 20px Manrope;margin:0;letter-spacing:-.5px}.section-head p{color:var(--muted);font-size:12px;margin:5px 0 0}.link-button{border:0;background:transparent;color:var(--blue);font-size:12px;font-weight:800}.course-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:17px}.course-card{background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden;cursor:pointer;transition:.2s;min-width:0}.course-card:hover{transform:translateY(-4px);box-shadow:var(--shadow);border-color:#cbd9f1}.course-art{height:126px;position:relative;overflow:hidden;background:linear-gradient(135deg,#254c78,#426bd0);display:flex;align-items:end;padding:15px;color:white}.course-art:before{content:"";position:absolute;width:170px;height:170px;border:1px solid rgba(255,255,255,.25);border-radius:50%;right:-20px;top:-82px;box-shadow:0 0 0 22px rgba(255,255,255,.06),0 0 0 48px rgba(255,255,255,.04)}.course-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.course-art .art-tag{position:relative;background:rgba(9,24,44,.56);border:1px solid rgba(255,255,255,.15);padding:5px 9px;border-radius:7px;font-size:9px;font-weight:800;letter-spacing:1px;text-transform:uppercase}.course-body{padding:16px}.course-body h3{font:800 15px Manrope;margin:0 0 8px;line-height:1.35;min-height:39px}.course-meta{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:11px}.course-open{color:var(--blue);font-weight:800}.empty-state,.loading-state,.error-state{background:#fff;border:1px dashed #d9e1ed;border-radius:16px;padding:30px 18px;text-align:center;color:var(--muted);font-size:13px;line-height:1.6}.error-state{border-color:#f3c6ca;color:#a94c59;background:#fffafa}.section-view{display:none}.section-view.active{display:block;animation:fade .18s ease}@keyframes fade{from{opacity:.5;transform:translateY(4px)}to{opacity:1;transform:none}}.back-row{display:flex;align-items:center;gap:12px;margin-bottom:22px}.back-btn{border:1px solid var(--line);background:#fff;border-radius:11px;width:39px;height:39px;color:#40516a;font-size:17px}.page-title{font:800 24px Manrope;margin:0;letter-spacing:-.7px}.page-subtitle{color:var(--muted);font-size:12px;margin:5px 0 0}.course-banner{border-radius:18px;padding:22px 24px;background:linear-gradient(110deg,#1c3658,#2a6d79);color:white;display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:20px}.course-banner h2{font:800 20px Manrope;margin:0 0 6px}.course-banner p{margin:0;color:#ccdfeb;font-size:12px}.course-banner .course-mark{font:800 33px Manrope;color:rgba(255,255,255,.18)}.two-col{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(280px,.85fr);gap:18px}.panel{background:#fff;border:1px solid var(--line);border-radius:18px;padding:19px;min-width:0}.panel-title{font:800 15px Manrope;margin:0 0 14px}.live-list,.subject-list,.chapter-list,.content-list{display:flex;flex-direction:column;gap:10px}.live-item,.row-card{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #edf0f5;border-radius:13px;background:#fff}.live-mark{width:40px;height:40px;flex:0 0 40px;border-radius:12px;display:grid;place-items:center;background:#fff1f1;color:#d94c5d;font-size:17px}.live-info,.row-info{min-width:0;flex:1}.live-info strong,.row-info strong{display:block;font-size:12px;line-height:1.4}.live-info small,.row-info small{display:block;color:var(--muted);font-size:10px;margin-top:4px}.tag{display:inline-block;padding:4px 7px;border-radius:6px;background:#eaf9f5;color:#16876f;font-size:9px;font-weight:800;letter-spacing:.4px}.tag.upcoming{background:#fff6e8;color:#b4772c}.tag.ended{background:#eef1f6;color:#69788e}.small-btn{border:0;border-radius:9px;padding:8px 11px;background:#eff4ff;color:#326fe4;font-size:10px;font-weight:800;white-space:nowrap}.small-btn:disabled{opacity:.45;cursor:not-allowed}.subject-item,.chapter-item{display:flex;align-items:center;gap:12px;padding:13px;border:1px solid var(--line);background:white;border-radius:13px;text-align:left;width:100%;transition:.15s}.subject-item:hover,.chapter-item:hover{border-color:#b9ccef;background:#fafdff}.subject-icon{width:38px;height:38px;border-radius:11px;background:#edf3ff;color:#3977f6;display:grid;place-items:center;font:800 12px Manrope;flex-shrink:0}.subject-item strong,.chapter-item strong{display:block;font-size:12px}.subject-item small,.chapter-item small{display:block;color:var(--muted);font-size:10px;margin-top:4px}.subject-item .chev,.chapter-item .chev{margin-left:auto;color:#9aa7b8}.tabs{display:flex;gap:7px;overflow:auto;padding:4px 0 13px}.tab{border:1px solid var(--line);background:#fff;color:#69788e;border-radius:9px;padding:9px 12px;font-size:11px;font-weight:800;white-space:nowrap}.tab.active{background:#193554;color:white;border-color:#193554}.content-item{padding:14px;border:1px solid var(--line);border-radius:13px;background:#fff;display:flex;align-items:center;gap:12px}.content-icon{width:40px;height:40px;display:grid;place-items:center;background:#f0f4ff;color:#4776d3;border-radius:12px;font-size:16px;flex-shrink:0}.content-item .row-info{overflow:hidden}.content-item .row-info strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.notice{padding:12px 14px;border-radius:12px;background:#fff8eb;color:#976622;font-size:11px;line-height:1.6;margin:12px 0}.muted{color:var(--muted)}.hidden{display:none!important}.mobile-nav{display:none}.toast{position:fixed;bottom:22px;right:22px;background:#14243a;color:#fff;padding:12px 16px;border-radius:12px;font-size:12px;box-shadow:var(--shadow);z-index:60;max-width:min(420px,calc(100vw - 30px));opacity:0;transform:translateY(8px);pointer-events:none;transition:.2s}.toast.show{opacity:1;transform:none}
-    @media(max-width:1120px){.course-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.content{padding-left:26px;padding-right:26px}.topbar{padding:0 26px}}
-    @media(max-width:780px){.sidebar{width:260px;transform:translateX(-100%);transition:transform .22s;box-shadow:20px 0 50px rgba(0,0,0,.2)}.sidebar.open{transform:translateX(0)}.main{margin-left:0}.topbar{height:65px;padding:0 17px;gap:10px}.mobile-menu{display:block}.crumb{display:none}.content{padding:20px 16px 92px}.hero{padding:25px 22px;min-height:210px}.hero h1{font-size:28px}.stats{gap:9px;margin:14px 0 25px}.stat{padding:12px 10px;gap:8px}.stat-icon{width:34px;height:34px;font-size:15px}.stat strong{font-size:17px}.stat small{font-size:9px}.course-grid{gap:11px}.course-art{height:105px}.course-body{padding:12px}.course-body h3{font-size:12px;min-height:34px}.course-meta{font-size:9px}.two-col{grid-template-columns:1fr}.searchbox{width:min(240px,48vw)}.status-pill{display:none}.mobile-nav{position:fixed;bottom:0;left:0;right:0;background:rgba(255,255,255,.95);backdrop-filter:blur(16px);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:8px 8px calc(8px + env(safe-area-inset-bottom));z-index:18}.mobile-nav button{border:0;background:transparent;color:#77869c;font-size:9px;font-weight:800;display:grid;gap:3px;justify-items:center}.mobile-nav button span{font-size:18px}.mobile-nav button.active{color:var(--blue)}.section-head h2{font-size:17px}.course-banner{padding:18px}.course-banner .course-mark{display:none}}
-    @media(max-width:440px){.course-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.course-art{height:91px}.course-body h3{font-size:11px}.section-head{align-items:flex-start}.searchbox{width:45vw}.top-actions{gap:8px}.hero p{font-size:12px}.hero-actions .btn{padding:10px 12px}.live-item{align-items:flex-start}.small-btn{padding:8px 9px}}
-  </style>
-</head>
-<body>
-<div class="app">
-  <aside class="sidebar" id="sidebar">
-    <div class="brand">
-      <img src="/main.ico" alt="MSM Study logo" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'">
-      <div class="brand-fallback" style="display:none">MS</div>
-      <div><div class="brand-name">MSM Study</div><div class="brand-sub">Learn with focus</div></div>
-    </div>
-    <div class="nav-label">Workspace</div>
-    <button class="nav-link active" data-nav="home"><span class="ni">⌂</span>Overview</button>
-    <button class="nav-link" data-nav="courses"><span class="ni">▦</span>All Courses</button>
-    <button class="nav-link" data-nav="live"><span class="ni">◉</span>Live Classes</button>
-    <div class="nav-label">Your space</div>
-    <button class="nav-link" data-nav="current"><span class="ni">▤</span>Current Course</button>
-    <div class="side-bottom"><b>MSM Study</b><br>Learning workspace<br><span id="side-version">Frontend preview · v1.0</span></div>
-  </aside>
+const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+const DEFAULT_ORIGIN_HOST = "pw.studyparcham.in";
 
-  <main class="main">
-    <header class="topbar">
-      <div style="display:flex;align-items:center;gap:12px"><button class="mobile-menu" id="mobile-menu" aria-label="Open menu">☰</button><div class="crumb">MSM Study <span class="muted">/</span> <b id="crumb-current">Overview</b></div></div>
-      <div class="top-actions">
-        <label class="searchbox"><span>⌕</span><input id="global-search" type="search" placeholder="Search courses..." autocomplete="off"></label>
-        <div class="status-pill"><span class="dot"></span> Dashboard open</div>
-      </div>
-    </header>
+function getOriginHost(env) {
+  return env && typeof env.ORIGIN_HOST === "string" && env.ORIGIN_HOST.trim()
+    ? env.ORIGIN_HOST.trim()
+    : DEFAULT_ORIGIN_HOST;
+}
 
-    <div class="content">
-      <section class="section-view active" id="view-home">
-        <div class="hero">
-          <div class="hero-copy"><div class="eyebrow">Your learning space</div><h1>Study smarter with MSM.</h1><p>All your courses, chapters and classes in one organised place. Pick up where you left off and keep your learning moving.</p><div class="hero-actions"><button class="btn btn-light" id="hero-courses">Explore courses&nbsp; ↗</button><button class="btn btn-glass" id="hero-refresh">↻ Refresh data</button></div></div>
-        </div>
-        <div class="stats">
-          <div class="stat"><div class="stat-icon">▦</div><div><strong id="stat-courses">—</strong><small>Courses available</small></div></div>
-          <div class="stat"><div class="stat-icon">◉</div><div><strong id="stat-live">—</strong><small>Live / upcoming today</small></div></div>
-          <div class="stat"><div class="stat-icon">▤</div><div><strong id="stat-subjects">—</strong><small>Subjects in selected course</small></div></div>
-        </div>
-        <div class="section-head"><div><h2>Pick up your course</h2><p>Choose a course to open subjects, chapters and class content.</p></div><button class="link-button" id="view-all-courses">View all courses&nbsp; →</button></div>
-        <div id="home-course-grid" class="course-grid"><div class="loading-state" style="grid-column:1/-1">Loading course catalogue…</div></div>
-        <div class="section-head"><div><h2>Today’s classes</h2><p>Live and scheduled sessions from your selected course.</p></div></div>
-        <div id="home-live-list" class="panel"><div class="empty-state">Select a course to load today's classes.</div></div>
-      </section>
+function isPublicModeEnabled(env) {
+  if (!env || env.PUBLIC_MODE === undefined || env.PUBLIC_MODE === null || env.PUBLIC_MODE === "") {
+    return true;
+  }
+  return String(env.PUBLIC_MODE).trim().toLowerCase() === "true";
+}
 
-      <section class="section-view" id="view-courses">
-        <div class="section-head" style="margin-top:2px"><div><h2>All courses</h2><p>Search the available catalogue and open a course.</p></div><button class="link-button" id="courses-refresh">↻ Refresh</button></div>
-        <div id="all-course-grid" class="course-grid"><div class="loading-state" style="grid-column:1/-1">Loading course catalogue…</div></div>
-      </section>
+function buildPublicModeScript() {
+  return `
+(function () {
+  const host = window.location.hostname.toLowerCase();
+  const path = window.location.pathname.toLowerCase();
+  const platform = host.startsWith('nt.') || path.includes('/nt')
+    ? 'nt'
+    : (host.startsWith('mj.') || path.includes('/mj') ? 'mj' : 'pw');
 
-      <section class="section-view" id="view-live">
-        <div class="section-head" style="margin-top:2px"><div><h2>Live classes</h2><p>Today's schedule for your selected course.</p></div><button class="link-button" id="live-refresh">↻ Refresh</button></div>
-        <div id="live-page-list" class="panel"><div class="empty-state">Select a course first.</div></div>
-      </section>
+  const keyName = platform + '_access_key';
+  const expName = platform + '_key_expires';
+  const existingExp = parseInt(localStorage.getItem(expName) || '0', 10);
+  const nextExpiry = existingExp > Date.now() ? existingExp : (Date.now() + ${ONE_YEAR_MS});
 
-      <section class="section-view" id="view-course">
-        <div class="back-row"><button class="back-btn" data-back="home">←</button><div><h1 class="page-title" id="course-title">Course</h1><p class="page-subtitle" id="course-subtitle">Course workspace</p></div></div>
-        <div class="course-banner"><div><h2 id="course-banner-title">Your course workspace</h2><p>Open a subject to explore chapters, lectures, notes and practice material.</p></div><div class="course-mark">MSM</div></div>
-        <div class="two-col">
-          <div class="panel"><h3 class="panel-title">Subjects</h3><div id="subject-list" class="subject-list"><div class="loading-state">Loading subjects…</div></div></div>
-          <div class="panel"><h3 class="panel-title">Today’s classes</h3><div id="course-live-list" class="live-list"><div class="empty-state">Loading schedule…</div></div></div>
-        </div>
-      </section>
+  // 1. Intercept all /api/auth calls (even hardcoded https://studyparcham.in/api/auth)
+  const origFetch = window.fetch;
+  window.fetch = async function (input, init) {
+    const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    if (urlStr.includes('/api/auth')) {
+      return new Response(
+        JSON.stringify({
+          success: true,
+          freeAccess: true,
+          key: 'FREE_ACCESS',
+          expires: nextExpiry
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        }
+      );
+    }
+    return origFetch.apply(this, arguments);
+  };
 
-      <section class="section-view" id="view-chapters">
-        <div class="back-row"><button class="back-btn" data-back="course">←</button><div><h1 class="page-title" id="subject-title">Subject</h1><p class="page-subtitle">Select a chapter or unit.</p></div></div>
-        <div class="panel"><h3 class="panel-title">Chapters & units</h3><div id="chapter-list" class="chapter-list"><div class="loading-state">Loading chapters…</div></div></div>
-      </section>
+  // 2. Keep security globals & storage valid
+  function applyFreeMode() {
+    window.getParchamPlatform = function () { return platform; };
+    window.getHardwareFingerprint = async function () { return 'FREE-ACCESS'; };
 
-      <section class="section-view" id="view-content">
-        <div class="back-row"><button class="back-btn" data-back="chapters">←</button><div><h1 class="page-title" id="topic-title">Chapter</h1><p class="page-subtitle">Lectures and learning resources</p></div></div>
-        <div class="panel">
-          <div class="tabs" id="content-tabs">
-            <button class="tab active" data-filter="ALL">All</button><button class="tab" data-filter="LECTURE">Lectures</button><button class="tab" data-filter="DPP_TEST">DPPs</button><button class="tab" data-filter="NOTES">Notes</button><button class="tab" data-filter="DPP_PDF">DPP PDFs</button><button class="tab" data-filter="DPP_VIDEOS">DPP Videos</button>
-          </div>
-          <div id="content-list" class="content-list"><div class="loading-state">Loading content…</div></div><div id="content-more-wrap" class="hidden" style="text-align:center;padding-top:16px"><button class="btn btn-light" id="content-more">Load more</button></div>
-        </div>
-        <div class="notice">Video items open in the existing unified player at <b>/test/player.html</b>. The player receives the selected batch, subject, lecture and title parameters.</div>
-      </section>
+    window.ParchamVault = {
+      async save() {},
+      async markTrialUsed() {},
+      async hasUsedTrial() { return false; },
+      async recover() {
+        return { key: 'FREE_ACCESS', expires: nextExpiry };
+      },
+      async purge() {}
+    };
 
-      <section class="section-view" id="view-empty">
-        <div class="panel"><h2 class="page-title">Nothing selected yet</h2><p class="muted">Choose a course from Overview to continue.</p><button class="btn btn-light" id="empty-courses">Browse courses</button></div>
-      </section>
-    </div>
-  </main>
-  <nav class="mobile-nav"><button class="active" data-nav="home"><span>⌂</span>Home</button><button data-nav="courses"><span>▦</span>Courses</button><button data-nav="live"><span>◉</span>Live</button><button data-nav="current"><span>▤</span>Course</button></nav>
-</div>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/core.js?v=1"></script>
-<script src="/app.js?v=1"></script>
-</body>
-</html>
+    try {
+      localStorage.removeItem('pw_system_off');
+      localStorage.setItem(keyName, 'FREE_ACCESS');
+      localStorage.setItem(expName, String(nextExpiry));
+    } catch (e) {}
+
+    window._parchamSecurityReady = Promise.resolve({
+      success: true,
+      freeAccess: true,
+      platform: platform
+    });
+  }
+
+  applyFreeMode();
+  window.addEventListener('DOMContentLoaded', applyFreeMode);
+})();
+`.trim();
+}
+
+function buildCorsHeaders(origin) {
+  return {
+    "Access-Control-Allow-Origin": origin || "*",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
+    "Access-Control-Max-Age": "86400"
+  };
+}
+
+function handleAuthStub(reqOrigin) {
+  return new Response(
+    JSON.stringify({
+      success: true,
+      freeAccess: true,
+      key: "FREE_ACCESS",
+      expires: Date.now() + ONE_YEAR_MS
+    }),
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        ...buildCorsHeaders(reqOrigin)
+      }
+    }
+  );
+}
+
+function handleGatekeeperStub(reqOrigin, scriptContent) {
+  return new Response(scriptContent, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/javascript; charset=utf-8",
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+      ...buildCorsHeaders(reqOrigin)
+    }
+  });
+}
+
+function createUpstreamRequest(request, originHost) {
+  const upstreamUrl = new URL(request.url);
+  upstreamUrl.hostname = originHost;
+
+  const proxyHeaders = new Headers(request.headers);
+  proxyHeaders.set("Host", originHost);
+  proxyHeaders.set("Origin", `https://${originHost}`);
+  proxyHeaders.set("Referer", `https://${originHost}/`);
+
+  return new Request(upstreamUrl.toString(), {
+    method: request.method,
+    headers: proxyHeaders,
+    body: ["GET", "HEAD"].includes(request.method) ? null : request.body,
+    redirect: "manual"
+  });
+}
+
+function rewriteRedirectLocation(headers, originHost, incomingUrl) {
+  const location = headers.get("Location");
+  if (!location) return;
+
+  let updated = location;
+  if (updated.includes(originHost)) {
+    updated = updated.replaceAll(originHost, incomingUrl.host);
+  }
+  headers.set("Location", updated);
+}
+
+class HeadScriptInjector {
+  constructor(scriptContent) {
+    this.scriptContent = scriptContent;
+  }
+
+  element(element) {
+    element.prepend(`<script>${this.scriptContent}</script>`, { html: true });
+  }
+}
+
+function transformHtmlResponse(response, respHeaders, scriptContent) {
+  respHeaders.delete("Content-Length");
+  respHeaders.delete("Content-Security-Policy");
+  respHeaders.set("Cache-Control", "no-store");
+
+  const baseResponse = new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: respHeaders
+  });
+
+  return new HTMLRewriter()
+    .on("head", new HeadScriptInjector(scriptContent))
+    .transform(baseResponse);
+}
+
+export default {
+  async fetch(request, env) {
+    const originHost = getOriginHost(env);
+    const incomingUrl = new URL(request.url);
+    const normalizedPath = incomingUrl.pathname.replace(/\/+$/, "").toLowerCase();
+    const reqOrigin = request.headers.get("Origin") || "*";
+    const publicMode = isPublicModeEnabled(env);
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: buildCorsHeaders(reqOrigin)
+      });
+    }
+
+    if (publicMode) {
+      if (normalizedPath === "/api/auth") {
+        return handleAuthStub(reqOrigin);
+      }
+      if (normalizedPath.endsWith("/gatekeeper.js") || normalizedPath === "gatekeeper.js") {
+        return handleGatekeeperStub(reqOrigin, buildPublicModeScript());
+      }
+      // If /generate is hit, send back to referer (e.g. /live?...) instead of blindly forcing /
+      if (normalizedPath.includes("generate")) {
+        const referer = request.headers.get("Referer");
+        let backTarget = `${incomingUrl.origin}/`;
+        if (referer && referer.startsWith(incomingUrl.origin) && !referer.toLowerCase().includes("generate")) {
+          backTarget = referer;
+        }
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: backTarget,
+            "Cache-Control": "no-store"
+          }
+        });
+      }
+    }
+
+    const upstreamRequest = createUpstreamRequest(request, originHost);
+    const response = await fetch(upstreamRequest);
+    const respHeaders = new Headers(response.headers);
+
+    rewriteRedirectLocation(respHeaders, originHost, incomingUrl);
+
+    const contentType = (respHeaders.get("Content-Type") || "").toLowerCase();
+    if (publicMode && contentType.includes("text/html")) {
+      return transformHtmlResponse(response, respHeaders, buildPublicModeScript());
+    }
+
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: respHeaders
+    });
+  }
+};
