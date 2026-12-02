@@ -10,7 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/liquid-glass.css?v=20261203-2">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/assets/liquid-glass.css?v=20261203-3">
   <script>
     (function () {
       try {
@@ -43,22 +44,22 @@
 
       <nav class="nav-scroll">
         <div class="nav-label">Discover</div>
-        <button class="nav-link active" data-nav="home"><span class="ni" aria-hidden="true">⌂</span>Home</button>
-        <button class="nav-link" data-nav="courses"><span class="ni" aria-hidden="true">▦</span>My Courses<span class="nav-badge" id="nav-badge-courses">0</span></button>
-        <button class="nav-link" data-nav="continue"><span class="ni" aria-hidden="true">▶</span>Continue Learning<span class="nav-badge" id="nav-badge-continue">0</span></button>
-        <button class="nav-link" data-nav="live"><span class="ni" aria-hidden="true">◉</span>Live Classes<span class="nav-badge" id="nav-badge-live">0</span></button>
+        <button class="nav-link active" data-nav="home"><span class="ni" aria-hidden="true"><i class="fas fa-house"></i></span>Home</button>
+        <button class="nav-link" data-nav="courses"><span class="ni" aria-hidden="true"><i class="fas fa-layer-group"></i></span>My Courses<span class="nav-badge" id="nav-badge-courses">0</span></button>
+        <button class="nav-link" data-nav="continue"><span class="ni" aria-hidden="true"><i class="fas fa-play"></i></span>Continue Learning<span class="nav-badge" id="nav-badge-continue">0</span></button>
+        <button class="nav-link" data-nav="live"><span class="ni" aria-hidden="true"><i class="fas fa-tower-broadcast"></i></span>Live Classes<span class="nav-badge" id="nav-badge-live">0</span></button>
 
         <div class="nav-label">Library</div>
-        <button class="nav-link" data-nav="favorites"><span class="ni" aria-hidden="true">★</span>My Favorites<span class="nav-badge" id="nav-badge-favs">0</span></button>
-        <button class="nav-link" data-nav="history"><span class="ni" aria-hidden="true">◷</span>Recently Watched</button>
+        <button class="nav-link" data-nav="favorites"><span class="ni" aria-hidden="true"><i class="fas fa-star"></i></span>My Favorites<span class="nav-badge" id="nav-badge-favs">0</span></button>
+        <button class="nav-link" data-nav="history"><span class="ni" aria-hidden="true"><i class="fas fa-clock-rotate-left"></i></span>Recently Watched</button>
 
         <div class="nav-label">Workspace</div>
-        <button class="nav-link" data-nav="current"><span class="ni" aria-hidden="true">▤</span>Active Course</button>
+        <button class="nav-link" data-nav="current"><span class="ni" aria-hidden="true"><i class="fas fa-table-cells-large"></i></span>Active Course</button>
       </nav>
 
       <div class="side-bottom">
         <button class="theme-toggle-btn" id="theme-toggle" type="button" aria-label="Switch color theme">
-          <span id="theme-toggle-icon" aria-hidden="true">☀</span>
+          <span id="theme-toggle-icon" aria-hidden="true"><i class="fas fa-sun"></i></span>
           <span id="theme-toggle-label">Pearl Light Glass</span>
         </button>
       </div>
@@ -67,15 +68,15 @@
     <main class="main">
       <header class="island-bar">
         <div class="island-left">
-          <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Open navigation menu">☰</button>
+          <button class="mobile-menu" id="mobile-menu" type="button" aria-label="Open navigation menu"><i class="fas fa-bars"></i></button>
           <div class="crumb">MSM Study <span class="muted">/</span> <b id="crumb-current">Overview</b></div>
         </div>
         <div class="island-right">
           <label class="searchbox" aria-label="Search courses and library">
-            <span aria-hidden="true">⌕</span>
+            <span aria-hidden="true"><i class="fas fa-magnifying-glass"></i></span>
             <input id="global-search" type="search" placeholder="Search courses, favorites, history…" autocomplete="off">
           </label>
-          <button class="icon-pill-btn" id="top-theme-toggle" type="button" title="Switch theme" aria-label="Switch theme">◐</button>
+          <button class="icon-pill-btn" id="top-theme-toggle" type="button" title="Switch theme" aria-label="Switch theme"><i class="fas fa-circle-half-stroke"></i></button>
         </div>
       </header>
 
