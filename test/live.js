@@ -45,7 +45,7 @@
   const batchId = params.get("batchId") || "";
   const subjectId = params.get("subjectId") || "ABC";
   const schId = params.get("schId") || params.get("videoId") || params.get("liveId") || "";
-  const liveId = params.get("liveId") || schId;
+  const liveId = params.get("liveId") || params.get("schId") || "";
   const childId = params.get("lectureId") || schId;
   const tagId = params.get("tagId") || "";
   const titleParam = params.get("title") || "Class";
@@ -300,7 +300,7 @@
       try {
         const headers = await authHeaders();
         const url =
-          `${CFG.apiBase}/api/live/?video_id=${encodeURIComponent(schId)}` +
+          `${CFG.apiBase}/api/live/?video_id=${encodeURIComponent(liveId || schId)}` +
           `&batch_id=${encodeURIComponent(batchId)}&subject_id=${encodeURIComponent(subjectId)}` +
           (isRefresh ? `&_t=${Date.now()}` : "");
 
@@ -399,7 +399,7 @@
     const url =
       `${CFG.apiBase}/api/video/?batchId=${encodeURIComponent(batchId)}` +
       `&contentId=${encodeURIComponent(childId)}&subjectId=${encodeURIComponent(subjectId)}` +
-      `&video_id=${encodeURIComponent(childId)}&subject_id=${encodeURIComponent(subjectId)}` +
+      `&videoId=${encodeURIComponent(childId)}&video_id=${encodeURIComponent(childId)}&subject_id=${encodeURIComponent(subjectId)}` +
       `&batch_id=${encodeURIComponent(batchId)}`;
     const res = await fetch(url, {
       headers: { ...headers, "Accept": "application/json" },
@@ -484,21 +484,27 @@
 
     updateStatus("Authenticating...");
 
-    // 1) Try LIVE first
-    try {
-      const body = await fetchLiveApiData();
-      mode = "live";
-      await playLive(body);
-      return;
-    } catch (err) {
-      if (!err.liveEnded && err.message !== "LIVE_NOT_AVAILABLE") {
-        console.error("Live API failed; not switching APIs after an auth/network error:", err);
-        updateStatus("Live connection failed: " + err.message, true);
+    // Live and recorded lessons carry different IDs in the dashboard.
+    // Only call the live endpoint when the URL explicitly contains liveId
+    // (or the legacy schId parameter). Recorded lessons go straight to /api/video,
+    // matching the supplied working player instead of probing /api/live first.
+    if (liveId) {
+      try {
+        const body = await fetchLiveApiData();
+        mode = "live";
+        await playLive(body);
         return;
+      } catch (err) {
+        if (!err.liveEnded && err.message !== "LIVE_NOT_AVAILABLE") {
+          console.error("Live API failed; not switching APIs after an auth/network error:", err);
+          updateStatus("Live connection failed: " + err.message, true);
+          return;
+        }
       }
     }
 
-    // 2) Fall back to RECORDED video only when the Live API confirms it is unavailable.
+    // No liveId, or the live endpoint confirms the stream is unavailable:
+    // resolve the recording with the recorded-video API.
     updateStatus("Loading recording...");
     try {
       const body = await fetchVideoApiData();
@@ -678,7 +684,7 @@
       hlsPlayer = null;
     }
 
-    const topicId = params.get("topicId") || "";
+    const topicId = params.get("topicId") || params.get("tagId") || "";
     const fallbackUrl =
       "/api/fetch?batchId=" + encodeURIComponent(batchId) +
       "&contentId=" + encodeURIComponent(childId) +
