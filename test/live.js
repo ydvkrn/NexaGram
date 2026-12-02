@@ -71,8 +71,41 @@
   let stallWatchdogTimer = null;
   let globalStartTimeUnix = null;
   let availableQualities = [];
-  const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
-  let currentSpeed = 1;
+  const store = window.MSMStorage || null;
+  const prefs = store ? store.getPrefs() : { skipSeconds: 10, resumeEnabled: true, gesturesEnabled: true, defaultSpeed: 1, playerTheme: "obsidian" };
+  let skipSeconds = [5, 10, 15, 30].includes(Number(prefs.skipSeconds)) ? Number(prefs.skipSeconds) : 10;
+  let resumeEnabled = prefs.resumeEnabled !== false;
+  let gesturesEnabled = prefs.gesturesEnabled !== false;
+  let playerTheme = prefs.playerTheme === "oled" ? "oled" : "obsidian";
+  let isLocked = false;
+  let lockOverlayTimer = null;
+  let playlistItems = [];
+  let playlistIndex = -1;
+  document.documentElement.setAttribute("data-player-theme", playerTheme);
+
+  const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+  let currentSpeed = speeds.includes(Number(prefs.defaultSpeed)) ? Number(prefs.defaultSpeed) : 1;
+
+  let displayMeta = {};
+  try {
+    const rawMeta = sessionStorage.getItem("msm_meta_" + childId);
+    if (rawMeta) displayMeta = JSON.parse(rawMeta) || {};
+  } catch (_) {}
+
+  function showPlayerToast(msg) {
+    const t = $("player-toast");
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(showPlayerToast.timer);
+    showPlayerToast.timer = setTimeout(() => t.classList.remove("show"), 2600);
+  }
+
+  function updateSkipLabels() {
+    if ($("skip-back-label")) $("skip-back-label").textContent = String(skipSeconds);
+    if ($("skip-fwd-label")) $("skip-fwd-label").textContent = String(skipSeconds);
+    if ($("skip-val-display")) $("skip-val-display").textContent = skipSeconds + "s";
+  }
   let conversationId = null;
   let lastCommentId = "";
   let liveChatInterval = null;
@@ -199,28 +232,65 @@
   progressWrapper.addEventListener("pointerenter", () => { if (progressThumb) progressThumb.style.display = "block"; });
   progressWrapper.addEventListener("pointerleave", () => { if (!isDragging && progressThumb) progressThumb.style.display = "none"; });
 
-  /* ---------- WATCH PROGRESS (recorded videos) ---------- */
-  function applySavedProgress() {
+  /* ---------- WATCH PROGRESS (recorded videos via IndexedDB + legacy fallback) ---------- */
+  async function applySavedProgress() {
+    if (!resumeEnabled || mode === "live" || !childId) return;
     try {
-      const all = JSON.parse(localStorage.getItem("pw_video_progress")) || {};
-      if (all[childId] && all[childId].time > 2) video.currentTime = all[childId].time;
+      let resumeAt = 0;
+      if (store) {
+        const rec = await store.getProgress(batchId, childId);
+        if (rec && rec.currentTime > 3 && rec.percent < 97) resumeAt = rec.currentTime;
+      }
+      if (!resumeAt) {
+        const all = JSON.parse(localStorage.getItem("pw_video_progress") || "{}");
+        if (all[childId] && all[childId].time > 3) resumeAt = Number(all[childId].time);
+      }
+      if (resumeAt > 3 && (!video.duration || resumeAt < video.duration - 5)) {
+        video.currentTime = resumeAt;
+        showPlayerToast("Resumed from " + formatTimeNum(resumeAt));
+      }
     } catch (_) {}
   }
-  function saveProgress(id, time, percent) {
-    if (!id || time < 5) return;
-    if (percent > 98) time = 0;
+
+  function saveProgress(id, time, percent, force = false) {
+    if (mode === "live" || !id || !isFinite(time)) return;
+    if (!force && time < 4) return;
+    const dur = isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+    if (store) {
+      store.saveWatchProgress({
+        videoId: id,
+        lectureId: childId || id,
+        batchId,
+        batchName: displayMeta.batchName || "",
+        subjectId,
+        subjectName: displayMeta.subjectName || "",
+        tagId,
+        topicName: displayMeta.topicName || "",
+        title: titleParam,
+        thumbnail: displayMeta.thumbnail || "",
+        currentTime: time,
+        duration: dur,
+        percent: Number(percent) || 0,
+        isLive: false,
+        forceSave: force
+      }).catch(() => {});
+      return;
+    }
     try {
-      let all = JSON.parse(localStorage.getItem("pw_video_progress")) || {};
-      all[id] = { time, percent: percent.toFixed(2), updated: Date.now() };
-      const keys = Object.keys(all);
-      if (keys.length > 10) {
-        keys.sort((a, b) => all[b].updated - all[a].updated);
-        const trimmed = {};
-        keys.slice(0, 10).forEach((k) => (trimmed[k] = all[k]));
-        all = trimmed;
-      }
+      if (percent > 98) time = 0;
+      let all = JSON.parse(localStorage.getItem("pw_video_progress") || "{}");
+      all[id] = { time, percent: Number(percent).toFixed(2), updated: Date.now() };
       localStorage.setItem("pw_video_progress", JSON.stringify(all));
     } catch (_) {}
+  }
+
+  function flushCurrentProgress() {
+    if (mode === "live" || !video || !childId) return;
+    const t = video.currentTime || 0;
+    const d = video.duration || 0;
+    if (d > 0 && t >= 4) {
+      saveProgress(childId, t, (t / d) * 100, true);
+    }
   }
 
   /* ---------- CLOUDFRONT SIGNATURE HELPERS (live mode) ---------- */
@@ -1110,6 +1180,11 @@
       const behind = Math.max(0, r.end - video.currentTime);
       const cur = $("current-time");
       if (cur) cur.innerText = behind < 8 ? "LIVE" : "-" + formatTimeNum(behind);
+      const liveBtn = $("btn-live-edge");
+      if (liveBtn) {
+        liveBtn.classList.add("show");
+        liveBtn.classList.toggle("at-live", behind < 8);
+      }
       if (total > 0 && progressFill) progressFill.style.width = Math.min(100, (pos / total) * 100) + "%";
     } catch (_) {}
   }
@@ -1147,7 +1222,7 @@
       const pct = (t / d) * 100;
       if (progressFill) progressFill.style.width = pct + "%";
       const now = Date.now();
-      if (now - lastProgressSaveAt >= 5000) {
+      if (now - lastProgressSaveAt >= 12000) {
         lastProgressSaveAt = now;
         saveProgress(childId, t, pct);
       }
@@ -1212,17 +1287,30 @@
   }
 
   wrapper.addEventListener("pointerdown", (e) => {
+    if (isLocked) {
+      if (!e.target.closest("#lock-unlock-overlay")) {
+        const ov = $("lock-unlock-overlay");
+        if (ov) {
+          ov.classList.add("show");
+          clearTimeout(lockOverlayTimer);
+          lockOverlayTimer = setTimeout(() => ov.classList.remove("show"), 2600);
+        }
+      }
+      return;
+    }
     if (isClickOnControls(e) || isDragging) return;
     touchStartX = e.clientX; touchStartY = e.clientY;
-    longPressTimeout = setTimeout(() => {
-      isLongPressing = true;
-      video.playbackRate = 2;
-      if (speedIndicator) speedIndicator.classList.add("active");
-    }, 450);
+    if (gesturesEnabled) {
+      longPressTimeout = setTimeout(() => {
+        isLongPressing = true;
+        video.playbackRate = 2;
+        if (speedIndicator) speedIndicator.classList.add("active");
+      }, 450);
+    }
   });
 
   wrapper.addEventListener("pointerup", (e) => {
-    if (isClickOnControls(e) || isDragging) return;
+    if (isLocked || isClickOnControls(e) || isDragging) return;
     clearTimeout(longPressTimeout);
     if (isLongPressing) {
       video.playbackRate = currentSpeed;
@@ -1243,8 +1331,9 @@
       ripple.className = "ripple-animation";
       ripple.style.left = e.clientX - rect.left + "px";
       ripple.style.top = e.clientY - rect.top + "px";
-      if (x < rect.width / 2) { ripple.innerHTML = '<span class="ripple-text"><i class="fas fa-backward"></i> 10s</span>'; seekVideo(-10); }
-      else { ripple.innerHTML = '<span class="ripple-text">10s <i class="fas fa-forward"></i></span>'; seekVideo(10); }
+      if (!gesturesEnabled) { ripple.remove(); return; }
+      if (x < rect.width / 2) { ripple.innerHTML = '<span class="ripple-text"><i class="fas fa-backward"></i> ' + skipSeconds + 's</span>'; seekVideo(-skipSeconds); }
+      else { ripple.innerHTML = '<span class="ripple-text">' + skipSeconds + 's <i class="fas fa-forward"></i></span>'; seekVideo(skipSeconds); }
       wrapper.appendChild(ripple);
       setTimeout(() => ripple.remove(), 500);
       showControls();
@@ -1276,8 +1365,8 @@
     if (tag === "input" || tag === "textarea" || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     if (e.code === "Space" || k === "k") { e.preventDefault(); togglePlay(); showControls(); }
-    else if (e.code === "ArrowRight" || k === "l") { e.preventDefault(); seekVideo(10); showControls(); }
-    else if (e.code === "ArrowLeft" || k === "j") { e.preventDefault(); seekVideo(-10); showControls(); }
+    else if (e.code === "ArrowRight" || k === "l") { e.preventDefault(); seekVideo(skipSeconds); showControls(); }
+    else if (e.code === "ArrowLeft" || k === "j") { e.preventDefault(); seekVideo(-skipSeconds); showControls(); }
     else if (k === "m") { video.muted = !video.muted; if ($("vol-icon")) $("vol-icon").className = "fas " + (video.muted ? "fa-volume-mute" : "fa-volume-up"); }
     else if (k === "f") { if ($("fullscreen-btn")) $("fullscreen-btn").click(); }
   });
@@ -1320,8 +1409,8 @@
 
   if ($("center-play-btn")) $("center-play-btn").addEventListener("click", (e) => { e.stopPropagation(); togglePlay(); showControls(); });
   if ($("play-btn")) $("play-btn").addEventListener("click", togglePlay);
-  if ($("btn-skip-back")) $("btn-skip-back").addEventListener("click", () => seekVideo(-10));
-  if ($("btn-skip-fwd")) $("btn-skip-fwd").addEventListener("click", () => seekVideo(10));
+  if ($("btn-skip-back")) $("btn-skip-back").addEventListener("click", () => seekVideo(-skipSeconds));
+  if ($("btn-skip-fwd")) $("btn-skip-fwd").addEventListener("click", () => seekVideo(skipSeconds));
   if ($("btn-back")) $("btn-back").addEventListener("click", () => window.close());
   if ($("btn-mute")) $("btn-mute").addEventListener("click", () => {
     video.muted = !video.muted;
@@ -1557,7 +1646,265 @@
   }
   if ($("load-more-btn")) $("load-more-btn").addEventListener("click", () => loadComments(true));
 
+  /* ---------- EXOPLAYER EXTENSIONS (Lock, PiP, Volume, Live Edge, Tracks, Prefs, Playlist) ---------- */
+  video.addEventListener("pause", () => flushCurrentProgress());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) flushCurrentProgress(); });
+  window.addEventListener("pagehide", () => flushCurrentProgress());
+  window.addEventListener("beforeunload", () => flushCurrentProgress());
+
+  // Progress bar dragging class
+  progressWrapper.addEventListener("pointerdown", () => progressWrapper.classList.add("dragging"));
+  window.addEventListener("pointerup", () => progressWrapper.classList.remove("dragging"));
+
+  // Speed badge click
+  if ($("btn-menu-speed-badge")) {
+    $("btn-menu-speed-badge").addEventListener("click", () => {
+      const el = $("settings-float");
+      if (el && !el.classList.contains("active")) toggleSettings();
+      openSubMenu("menu-speed");
+    });
+  }
+
+  // Volume slider sync
+  if ($("vol-slider")) {
+    $("vol-slider").addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      video.volume = Math.max(0, Math.min(1, v));
+      video.muted = v === 0;
+      if ($("vol-icon")) $("vol-icon").className = "fas " + (video.muted || v === 0 ? "fa-volume-mute" : (v < 0.5 ? "fa-volume-down" : "fa-volume-up"));
+    });
+  }
+
+  // Lock / Unlock Mode
+  function setLocked(locked) {
+    isLocked = Boolean(locked);
+    controls.classList.toggle("locked", isLocked);
+    const ov = $("lock-unlock-overlay");
+    if (isLocked) {
+      if ($("settings-float")) $("settings-float").classList.remove("active");
+      if (ov) {
+        ov.classList.add("show");
+        clearTimeout(lockOverlayTimer);
+        lockOverlayTimer = setTimeout(() => ov.classList.remove("show"), 2600);
+      }
+      showPlayerToast("Controls locked");
+    } else {
+      if (ov) ov.classList.remove("show");
+      showControls();
+      showPlayerToast("Controls unlocked");
+    }
+  }
+  if ($("btn-lock")) $("btn-lock").addEventListener("click", () => setLocked(true));
+  if ($("btn-unlock")) $("btn-unlock").addEventListener("click", () => setLocked(false));
+
+  // Live Edge Jump
+  if ($("btn-live-edge")) {
+    $("btn-live-edge").addEventListener("click", () => {
+      if (shakaPlayer && shakaPlayer.isLive && shakaPlayer.isLive()) {
+        const r = shakaPlayer.seekRange();
+        video.currentTime = Math.max(r.start, r.end - 2);
+        video.play().catch(() => {});
+        showPlayerToast("Jumped to live edge");
+      }
+    });
+  }
+
+  // Picture-in-Picture (only show when browser actually supports it)
+  if ($("btn-pip") && document.pictureInPictureEnabled && !video.disablePictureInPicture) {
+    $("btn-pip").classList.remove("hidden");
+    $("btn-pip").addEventListener("click", async () => {
+      try {
+        if (document.pictureInPictureElement) await document.exitPictureInPicture();
+        else await video.requestPictureInPicture();
+      } catch (_) {
+        showPlayerToast("Picture-in-Picture unavailable");
+      }
+    });
+  }
+
+  // Real Subtitle & Audio Track Inspection (never shows fake options)
+  function refreshRealTracks() {
+    const subRow = $("row-subtitles");
+    const audRow = $("row-audio");
+    const subMenu = $("menu-subtitles");
+    const audMenu = $("menu-audio");
+
+    if (shakaPlayer) {
+      try {
+        const textTracks = shakaPlayer.getTextTracks ? shakaPlayer.getTextTracks() : [];
+        if (textTracks.length && subRow && subMenu) {
+          subRow.classList.remove("hidden");
+          subMenu.innerHTML = "";
+          const offItem = document.createElement("div");
+          offItem.className = "float-item " + (!shakaPlayer.isTextTrackVisible() ? "selected" : "");
+          offItem.innerHTML = '<span>Off</span><i class="fas fa-check check-icon"></i>';
+          offItem.onclick = () => {
+            shakaPlayer.setTextTrackVisibility(false);
+            if ($("subtitle-val-display")) $("subtitle-val-display").textContent = "Off";
+            refreshRealTracks();
+            setTimeout(toggleSettings, 150);
+          };
+          subMenu.appendChild(offItem);
+          textTracks.forEach((tr) => {
+            const label = tr.label || tr.language || "Subtitle";
+            const item = document.createElement("div");
+            item.className = "float-item " + (tr.active && shakaPlayer.isTextTrackVisible() ? "selected" : "");
+            item.innerHTML = `<span>${escapeHtml(label)}</span><i class="fas fa-check check-icon"></i>`;
+            item.onclick = () => {
+              shakaPlayer.selectTextTrack(tr);
+              shakaPlayer.setTextTrackVisibility(true);
+              if ($("subtitle-val-display")) $("subtitle-val-display").textContent = label;
+              refreshRealTracks();
+              setTimeout(toggleSettings, 150);
+            };
+            subMenu.appendChild(item);
+          });
+        } else if (subRow) {
+          subRow.classList.add("hidden");
+        }
+
+        const audioLangs = shakaPlayer.getAudioLanguages ? [...new Set(shakaPlayer.getAudioLanguages())] : [];
+        if (audioLangs.length > 1 && audRow && audMenu) {
+          audRow.classList.remove("hidden");
+          audMenu.innerHTML = "";
+          const activeTrack = shakaPlayer.getVariantTracks().find((t) => t.active);
+          const curLang = activeTrack?.language || audioLangs[0];
+          if ($("audio-val-display")) $("audio-val-display").textContent = curLang.toUpperCase();
+          audioLangs.forEach((lang) => {
+            const item = document.createElement("div");
+            item.className = "float-item " + (lang === curLang ? "selected" : "");
+            item.innerHTML = `<span>${escapeHtml(lang.toUpperCase())}</span><i class="fas fa-check check-icon"></i>`;
+            item.onclick = () => {
+              shakaPlayer.selectAudioLanguage(lang);
+              if ($("audio-val-display")) $("audio-val-display").textContent = lang.toUpperCase();
+              refreshRealTracks();
+              setTimeout(toggleSettings, 150);
+            };
+            audMenu.appendChild(item);
+          });
+        } else if (audRow) {
+          audRow.classList.add("hidden");
+        }
+      } catch (_) {}
+    }
+  }
+  video.addEventListener("loadedmetadata", () => setTimeout(refreshRealTracks, 400));
+
+  // Skip Interval Menu
+  function buildSkipMenu() {
+    const menu = $("menu-skip");
+    if (!menu) return;
+    menu.innerHTML = "";
+    [5, 10, 15, 30].forEach((sec) => {
+      const item = document.createElement("div");
+      item.className = "float-item " + (sec === skipSeconds ? "selected" : "");
+      item.innerHTML = `<span>${sec} seconds</span><i class="fas fa-check check-icon"></i>`;
+      item.onclick = () => {
+        skipSeconds = sec;
+        if (store) store.setPref("skipSeconds", sec);
+        updateSkipLabels();
+        buildSkipMenu();
+        setTimeout(toggleSettings, 150);
+      };
+      menu.appendChild(item);
+    });
+  }
+
+  // Player Preferences Menu (Resume, Gestures, Appearance)
+  function buildPrefsMenu() {
+    const menu = $("menu-prefs");
+    if (!menu) return;
+    menu.innerHTML = "";
+    const rows = [
+      {
+        label: "Auto-Resume Playback",
+        val: resumeEnabled ? "On" : "Off",
+        onClick: () => {
+          resumeEnabled = !resumeEnabled;
+          if (store) store.setPref("resumeEnabled", resumeEnabled);
+          buildPrefsMenu();
+        }
+      },
+      {
+        label: "Touch Gestures (2x / Double-Tap)",
+        val: gesturesEnabled ? "On" : "Off",
+        onClick: () => {
+          gesturesEnabled = !gesturesEnabled;
+          if (store) store.setPref("gesturesEnabled", gesturesEnabled);
+          buildPrefsMenu();
+        }
+      },
+      {
+        label: "Player Glass Style",
+        val: playerTheme === "oled" ? "Pure OLED" : "Obsidian Glass",
+        onClick: () => {
+          playerTheme = playerTheme === "oled" ? "obsidian" : "oled";
+          document.documentElement.setAttribute("data-player-theme", playerTheme);
+          if (store) store.setPref("playerTheme", playerTheme);
+          buildPrefsMenu();
+        }
+      }
+    ];
+    rows.forEach((r) => {
+      const item = document.createElement("div");
+      item.className = "float-item";
+      item.innerHTML = `<span>${escapeHtml(r.label)}</span><span class="float-val">${escapeHtml(r.val)}</span>`;
+      item.onclick = r.onClick;
+      menu.appendChild(item);
+    });
+  }
+
+  // Hook openSubMenu to populate dynamic menus
+  const origOpenSubMenu = window.openSubMenu;
+  window.openSubMenu = function (id) {
+    if (id === "menu-skip") buildSkipMenu();
+    if (id === "menu-prefs") buildPrefsMenu();
+    if (id === "menu-subtitles" || id === "menu-audio") refreshRealTracks();
+    origOpenSubMenu(id);
+  };
+
+  // Persist chosen default playback speed
+  const origSetSpeed = window.setSpeed;
+  window.setSpeed = function (s) {
+    if (store) store.setPref("defaultSpeed", s);
+    origSetSpeed(s);
+  };
+
+  // Previous / Next Lecture Navigation from real chapter playlist
+  async function initPlaylistNavigation() {
+    if (!store || !batchId || !tagId || !childId) return;
+    try {
+      playlistItems = await store.getPlaylist(batchId, subjectId, tagId);
+      playlistIndex = playlistItems.findIndex((it) => String(it.id) === String(childId));
+      const prevBtn = $("btn-prev-lec");
+      const nextBtn = $("btn-next-lec");
+      if (playlistIndex > 0 && prevBtn) {
+        prevBtn.classList.remove("hidden");
+        prevBtn.onclick = (e) => { e.stopPropagation(); navigatePlaylist(playlistIndex - 1); };
+      }
+      if (playlistIndex >= 0 && playlistIndex < playlistItems.length - 1 && nextBtn) {
+        nextBtn.classList.remove("hidden");
+        nextBtn.onclick = (e) => { e.stopPropagation(); navigatePlaylist(playlistIndex + 1); };
+      }
+    } catch (_) {}
+  }
+
+  function navigatePlaylist(idx) {
+    const target = playlistItems[idx];
+    if (!target || !target.id) return;
+    flushCurrentProgress();
+    const u = new URL(location.href);
+    u.searchParams.set("videoId", target.id);
+    u.searchParams.set("lectureId", target.id);
+    u.searchParams.set("title", target.title || "Lecture");
+    u.searchParams.delete("vUrl");
+    u.searchParams.delete("liveId");
+    location.href = u.href;
+  }
+
   /* ---------- START ---------- */
+  updateSkipLabels();
   buildSpeedMenu();
+  initPlaylistNavigation();
   document.addEventListener("DOMContentLoaded", () => initPlayer());
 })();
