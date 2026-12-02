@@ -496,8 +496,13 @@
         manifest: { retryParameters: retry },
         streaming: { bufferingGoal: 25, rebufferingGoal: 3, bufferBehind: 45, retryParameters: retry }
       });
+      // CloudFront may reject playback from a different website Origin via CORS.
+      // Reuse the media proxy already used by the recorded API playback path.
+      const playbackUrl = /(^|\\.)cloudfront\\.net$/i.test(source.hostname)
+        ? proxify(sourceUrl)
+        : sourceUrl;
       updateStatus("Loading DASH video...");
-      await shakaPlayer.load(sourceUrl);
+      await shakaPlayer.load(playbackUrl);
       if ($("loader")) $("loader").style.display = "none";
       const tracks = shakaPlayer.getVariantTracks();
       availableQualities = [...new Set(tracks.map((t) => t.height))].filter(Boolean).sort((a, b) => b - a);
@@ -604,7 +609,12 @@
         await playProvidedStream(vUrlParam);
       } catch (error) {
         console.error("[MSM Study Player] Direct source failed:", error);
-        updateStatus("Direct stream error: " + error.message, true);
+        const detail = error?.message ||
+          error?.detail?.message ||
+          (error?.code ? "Shaka error code " + error.code : "") ||
+          (error?.name ? error.name : "") ||
+          "Unknown playback/network error (check browser console for details)";
+        updateStatus("Direct stream error: " + detail, true);
       }
       return;
     }
