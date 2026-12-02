@@ -1,12 +1,10 @@
 // Cloudflare Pages Function
 // Deploy path: functions/api/live.js  ->  available at  /api/live  on your pages.dev site
 //
-// This runs on Cloudflare's edge (server-side), so the request to
-// pw.studyparcham.in is server-to-server. Browsers never see that
-// cross-origin request, so CORS does not apply to it. We then return
-// the response to the browser as if it came from our own domain.
+// Forward signed live API requests through the user's reverse-proxy Worker.
+// The Worker handles the upstream hop, so the browser never hits the main site.
 
-const UPSTREAM = "https://pw.studyparcham.in/api/live";
+const UPSTREAM = "https://verify.btfcompany1.workers.dev/api/live/";
 
 export async function onRequest(context) {
   const { request } = context;
@@ -32,7 +30,9 @@ export async function onRequest(context) {
   try {
     const upstreamRes = await fetch(targetUrl, {
       method: "GET",
-      headers: fwdHeaders
+      headers: fwdHeaders,
+      redirect: "follow",
+      cf: { cacheTtl: 0, cacheEverything: false }
     });
 
     const body = await upstreamRes.text();
@@ -41,6 +41,7 @@ export async function onRequest(context) {
       status: upstreamRes.status,
       headers: {
         "Content-Type": upstreamRes.headers.get("content-type") || "application/json",
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
         ...corsHeaders()
       }
     });
