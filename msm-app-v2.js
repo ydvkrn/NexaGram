@@ -269,6 +269,45 @@
   }
 
   /* -------------------- Course Catalogue -------------------- */
+  function resolveMediaUrl(value) {
+    if (typeof value === 'string') return value.trim();
+    if (!value || typeof value !== 'object') return '';
+    const direct = [value.url, value.src, value.uri, value.secure_url, value.downloadUrl, value.fileUrl, value.file_url]
+      .find((part) => typeof part === 'string' && /^https?:\/\//i.test(part));
+    if (direct) return direct;
+    const base = value.baseUrl || value.base_url || value.urlPrefix || value.host || '';
+    const key = value.key || value.path || value.filePath || value.file_path || value.filename || value.fileName || '';
+    if (typeof base === 'string' && typeof key === 'string' && base && key) {
+      return `${base.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
+    }
+    return '';
+  }
+
+  function pickContentTitle(item, attachment, rawType, fallbackUrl) {
+    const candidates = [
+      item?.name, item?.topic, item?.title, item?.noteName, item?.note_name,
+      item?.documentName, item?.document_name, item?.fileName, item?.file_name,
+      item?.resourceName, item?.resource_name, item?.displayName, item?.display_name,
+      item?.attachmentName, item?.attachment_name, item?.file?.name, item?.file?.title,
+      item?.note?.name, item?.note?.title, item?.resource?.name, item?.resource?.title,
+      attachment?.name, attachment?.title, attachment?.fileName, attachment?.file_name,
+      attachment?.originalName, attachment?.original_name, attachment?.filename,
+      attachment?.file?.name, item?.dppQuizDetails?.test?.name
+    ];
+    const meaningful = candidates.map((v) => String(v || '').trim()).find((v) =>
+      v && !/^(notes?|pdf|resource|item|lecture|document|dpp)\s*\d*$/i.test(v)
+    );
+    if (meaningful) return meaningful;
+    try {
+      const path = new URL(fallbackUrl, location.origin).pathname;
+      const file = decodeURIComponent(path.split('/').pop() || '').replace(/\.[a-z0-9]{1,8}$/i, '').replace(/[_-]+/g, ' ').trim();
+      if (file && !/^\d+$/.test(file)) return file;
+    } catch (_) {}
+    if (rawType === 'NOTES' || rawType === 'DPP_PDF' || rawType.includes('PDF')) {
+      return `${state.currentTopic?.name || state.currentSubject?.name || 'Chapter'} Notes`;
+    }
+    return `${rawType || 'Study'} material`;
+  }
   function normalizeBatch(item) {
     const id = item?._id || item?.id || item?.batch_id || item?.batchId || item?.courseId;
     if (!id) return null;
@@ -278,7 +317,7 @@
     return {
       id: String(id),
       name: String(name || 'Untitled Course'),
-      image: typeof image === 'string' ? image : '',
+      image: resolveMediaUrl(image),
       meta: typeof meta === 'string' ? meta : ''
     };
   }
@@ -381,7 +420,7 @@
       const saved = state.favKeySet.has(favKey);
       const prog = getBatchProgressStats(batch.id);
       const art = batch.image
-        ? `<img src="${escapeHtml(batch.image)}" alt="" loading="lazy" onerror="this.remove()">`
+        ? `<img src="${escapeHtml(batch.image)}" alt="${escapeHtml(batch.name)}" loading="lazy" decoding="async" width="640" height="360" onerror="this.remove()">`
         : '';
       const progressHtml = prog.watched > 0
         ? `<div class="course-progress">
@@ -716,7 +755,7 @@
       details, live, ended, cancelled, subjectId, liveId, tagId, videoId,
       title: details?.topic || details?.name || 'Class session',
       time: start ? start.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Time not set',
-      thumb: details?.videoDetails?.image || entry?.videoDetails?.image || details?.image || ''
+      thumb: resolveMediaUrl(details?.videoDetails?.image || entry?.videoDetails?.image || details?.image || entry?.image)
     };
   }
 
@@ -728,7 +767,7 @@
     if (info.liveId) params.set('liveId', info.liveId);
     if (info.tagId) params.set('tagId', info.tagId);
     params.set('title', info.title || 'Class');
-    return `/test/player.html?${params.toString()}`;
+    return `/SAGE/player/?${params.toString()}`;
   }
 
   function renderLiveEntries(entries, targetId) {
@@ -905,11 +944,10 @@
     const item = wrapper?.data || wrapper || {};
     const rawType = String(wrapper?.type || item?.type || filter || '').toUpperCase();
     const id = String(item?._id || item?.id || item?.dppQuizDetails?.test?._id || '');
-    const title = String(item?.name || item?.topic || item?.title || `${rawType || 'Item'} ${index + 1}`);
-
     const attachment = item?.attachment || item?.homeworkIds?.[0]?.attachmentIds?.[0] || item?.attachments?.[0];
-    const pdfFromAttachment = attachment?.baseUrl && attachment?.key ? (attachment.baseUrl + attachment.key) : '';
-    const rawUrl = String(item?.url || item?.pdfUrl || '');
+    const pdfFromAttachment = resolveMediaUrl(attachment);
+    const rawUrl = resolveMediaUrl(item?.url || item?.pdfUrl || item?.fileUrl || item?.documentUrl || item?.document_url);
+    const title = pickContentTitle(item, attachment, rawType, rawUrl || pdfFromAttachment);
     const looksLikePdf = /\.pdf(\?|$)/i.test(rawUrl) || /\.pdf(\?|$)/i.test(pdfFromAttachment) || rawType === 'NOTES' || rawType === 'DPP_PDF' || rawType.includes('PDF');
 
     const streamCandidate = item?.videoDetails?.videoUrl || item?.videoDetails?.video_url || item?.videoDetails?.url || item?.videoUrl || item?.video_url || (!looksLikePdf ? item?.url : '');
@@ -934,7 +972,7 @@
       ? (rawType === 'DPP_VIDEOS' ? 'DPP Video' : 'Video Lecture')
       : (rawType === 'DPP_PDF' ? 'DPP PDF' : (rawType === 'NOTES' || pdfUrl ? 'Notes / PDF' : (isDppTest ? 'DPP / Practice' : 'Resource')));
 
-    const thumb = item?.videoDetails?.image || item?.image || '';
+    const thumb = resolveMediaUrl(item?.videoDetails?.image || item?.thumbnail || item?.thumbnailUrl || item?.image || item?.previewImage || attachment?.thumbnail || attachment?.previewImage || attachment?.image);
     const duration = item?.videoDetails?.duration || item?.duration || '';
 
     return {
@@ -946,7 +984,7 @@
       isVideo,
       streamUrl: hasVideoUrl ? streamCandidate : '',
       pdfUrl: /^https?:\/\//i.test(pdfUrl) ? pdfUrl : '',
-      thumb: typeof thumb === 'string' ? thumb : '',
+      thumb,
       duration: typeof duration === 'string' || typeof duration === 'number' ? String(duration) : ''
     };
   }
@@ -1053,8 +1091,8 @@
       const isFav = state.favKeySet.has(favKey);
 
       const icon = isDone ? '✓' : (item.isVideo ? '▶' : (item.kind === 'pdf' ? '📄' : '✎'));
-      const thumbHtml = item.thumb && item.isVideo
-        ? `<img src="${escapeHtml(item.thumb)}" alt="" loading="lazy" onerror="this.remove()">`
+      const thumbHtml = item.thumb
+        ? `<img src="${escapeHtml(item.thumb)}" alt="${escapeHtml(item.title)}" loading="lazy" decoding="async" width="96" height="96" onerror="this.remove()">`
         : icon;
 
       const progBar = item.isVideo && pct > 0
@@ -1062,22 +1100,30 @@
         : '';
 
       const metaParts = [item.label];
+      if (!item.isVideo && (item.kind === 'pdf' || item.rawType === 'NOTES')) {
+        if (state.currentSubject?.name) metaParts.push(state.currentSubject.name);
+        if (state.currentTopic?.name) metaParts.push(state.currentTopic.name);
+      }
       if (item.duration) metaParts.push(item.duration);
       if (isDone) metaParts.push('Completed');
       else if (pct > 0) metaParts.push(`${Math.round(pct)}% watched`);
 
+      const originalIndex = state.contentItems.indexOf(item);
       let primaryAction = '<span class="tag ended">RESOURCE</span>';
       if (item.isVideo && item.id) {
-        primaryAction = `<button class="small-btn" type="button" data-play-index="${idx}">${pct > 2 && !isDone ? 'Resume ↗' : 'Play ↗'}</button>`;
+        primaryAction = '';
       } else if (item.pdfUrl) {
         primaryAction = `<a class="small-btn" href="${escapeHtml(item.pdfUrl)}" target="_blank" rel="noopener">Open PDF ↗</a>`;
       }
 
       const completeBtn = item.isVideo && item.id
-        ? `<button class="small-btn ${isDone ? 'completed' : 'secondary'}" type="button" data-toggle-complete-index="${idx}" title="${isDone ? 'Mark as unwatched' : 'Mark as completed'}">${isDone ? '✓ Done' : '✓'}</button>`
+        ? `<button class="small-btn ${isDone ? 'completed' : 'secondary'}" type="button" data-toggle-complete-index="${originalIndex}" title="${isDone ? 'Mark as unwatched' : 'Mark as completed'}">${isDone ? '✓ Done' : '✓'}</button>`
         : '';
+      const playableAttrs = item.isVideo && item.id
+        ? ` is-playable" data-play-index="${originalIndex}" role="button" tabindex="0" aria-label="Play ${escapeHtml(item.title)}"`
+        : '"';
 
-      return `<div class="content-item">
+      return `<div class="content-item${playableAttrs}>
         <div class="content-thumb ${isDone ? 'done' : item.kind}">${thumbHtml}</div>
         <div class="row-main">
           <strong>${escapeHtml(item.title)}</strong>
@@ -1086,7 +1132,7 @@
         </div>
         <div class="row-actions">
           ${completeBtn}
-          <button class="fav-btn inline ${isFav ? 'saved' : ''}" type="button" data-toggle-fav-content="${idx}" aria-label="Favorite item">${isFav ? '★' : '☆'}</button>
+          <button class="fav-btn inline ${isFav ? 'saved' : ''}" type="button" data-toggle-fav-content="${originalIndex}" aria-label="Favorite item">${isFav ? '★' : '☆'}</button>
           ${primaryAction}
         </div>
       </div>`;
@@ -1095,7 +1141,7 @@
 
   /* -------------------- Launching the Unified Player -------------------- */
   function openRecordedPlayer(meta) {
-    const url = new URL('/test/player.html', location.origin);
+    const url = new URL('/SAGE/player/', location.origin);
     url.searchParams.set('videoId', meta.id);
     url.searchParams.set('lectureId', meta.id);
     url.searchParams.set('batchId', meta.batchId || '');
@@ -1454,7 +1500,8 @@
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closeSidebar();
-    if (event.key === 'Enter' && event.target.matches('[data-open-course], [data-open-subject], [data-open-topic]')) {
+    if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[data-open-course], [data-open-subject], [data-open-topic], [data-play-index]')) {
+      event.preventDefault();
       event.target.click();
     }
   });

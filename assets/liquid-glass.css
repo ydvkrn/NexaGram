@@ -502,3 +502,53 @@ a { color: inherit; text-decoration: none; }
   .island-bar { padding: 8px 12px; }
   .searchbox { width: 48vw; }
 }
+
+
+/* MSM Study mobile performance + content media layout */
+.content-item.is-playable { cursor: pointer; }
+.content-item.is-playable:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.content-thumb img { object-fit: contain; padding: 2px; background: rgba(15,23,42,.18); }
+.course-art img { display: block; }
+.course-art img.portrait { object-fit: contain; background: rgba(8,13,25,.72); }
+.brand-footer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 6px 12px; padding: 22px 12px 10px; color: var(--ink-muted);
+  text-align: center; font-size: 11px;
+}
+.brand-footer strong { color: var(--ink); font-size: 12px; }
+.brand-footer small { flex-basis: 100%; font-size: 10px; letter-spacing: .04em; }
+
+@media (max-width: 860px) {
+  :root { --glass-blur: blur(14px) saturate(145%) brightness(1.02); }
+  .ambient-orb { animation: none !important; filter: blur(52px); opacity: .48; }
+  .glass-sheen::before { display: none; }
+  .course-card, .media-card, .panel, .stat { box-shadow: var(--glass-shadow-sm); }
+}
+@media (max-width: 560px) {
+  html, body { max-width: 100%; overflow-x: clip; }
+  .app, .main, .content, .section-view, .panel { min-width: 0; max-width: 100%; }
+  .main { padding-inline: 12px; }
+  .island-bar { gap: 8px; min-width: 0; }
+  .island-right { min-width: 0; flex: 1; gap: 6px; }
+  .searchbox { width: min(48vw, 220px); min-width: 0; padding-inline: 10px; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stat { min-width: 0; padding: 12px; }
+  .content-item { flex-wrap: nowrap; min-width: 0; gap: 10px; padding: 12px; }
+  .content-thumb { width: 58px; height: 64px; flex: 0 0 58px; }
+  .content-thumb img { object-fit: contain; }
+  .content-item .row-main { min-width: 0; overflow-wrap: anywhere; }
+  .content-item .row-main strong { overflow-wrap: anywhere; }
+  .content-item .row-actions { width: auto; flex: 0 0 auto; margin: 0; gap: 4px; }
+  .content-item .row-actions .fav-btn,
+  .content-item .row-actions .small-btn { min-width: 44px; min-height: 44px; }
+  .mobile-nav button { min-width: 48px; min-height: 44px; padding: 6px 8px; }
+  .toolbar, .section-head, .panel-head { min-width: 0; }
+  .tabs { max-width: 100%; overscroll-behavior-x: contain; }
+  .brand-footer { padding-bottom: 18px; }
+}
+@media (max-width: 380px) {
+  .island-bar { padding-inline: 8px; }
+  .searchbox { width: 44vw; }
+  .mobile-nav { left: 6px; right: 6px; }
+  .mobile-nav button { padding-inline: 5px; font-size: 9px; }
+}
