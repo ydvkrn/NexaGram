@@ -50,7 +50,7 @@
   const tagId = params.get("tagId") || "";
   const titleParam = params.get("title") || "Class";
   const vUrlParam = params.get("vUrl") || "";
-  document.title = `${titleParam} | Player`;
+  document.title = `${titleParam} | MSM Study`;
   if ($("video-title")) $("video-title").textContent = titleParam;
 
   /* ---------- ELEMENTS / STATE ---------- */

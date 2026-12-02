@@ -13,8 +13,8 @@ This package is a responsive MSM Study dashboard using the supplied player and t
 - `functions/api/data.js`
 - `functions/api/live.js`
 - `functions/api/video.js`
-- `test/player.html`
-- `test/live.js`
+- `SAGE/player/index.html` (public player route) and `test/player.html` (legacy redirect)
+- `test/live.js` (shared player engine)
 
 Keep the `functions` and `test` folders in their shown locations. Do not flatten their contents.
 
@@ -37,9 +37,9 @@ This same-origin proxy design avoids depending on CORS headers from `workers.dev
 
 ## Player parameter handling
 
-- Live and live replay use `/test/player.html` with `videoId`, `batchId`, `subjectId`, `liveId`, `tagId`, and `title` when available.
-- Recorded lectures use `/test/player.html` with `videoId`, `lectureId`, `batchId`, `subjectId`, `tagId`, and `title`.
-- The player keeps its existing `test/live.js` logic. Live playback uses `/api/live`; recorded playback uses `/api/video` through the new Worker proxy.
+- Live and live replay use `/SAGE/player/` with `videoId`, `batchId`, `subjectId`, `liveId`, `tagId`, and `title` when available.
+- Recorded lectures use `/SAGE/player/` with `videoId`, `lectureId`, `batchId`, `subjectId`, `tagId`, and `title`.
+- The player keeps its existing `test/live.js` (shared player engine) logic. Live playback uses `/api/live`; recorded playback uses `/api/video` through the new Worker proxy.
 
 ## Authentication and access rules
 
@@ -63,3 +63,12 @@ If `/api/catalog` returns 502, Pages could not reach the Worker. If it returns 2
 The app script files have versioned filenames (`msm-app-v2.js` and `msm-core-v2.js`) so a browser cannot keep reusing the previous `app.js?v=1` / `core.js?v=1` scripts. The `_headers` file also asks Pages not to cache the dashboard HTML/JS or API responses. After committing and waiting for the Pages deployment to complete, hard-refresh the site once.
 
 The dashboard loads courses only from the Pages Function `/api/catalog`, which fetches the supplied Worker URL `https://verify.btfcompany1.workers.dev/data/allbatches.json`. It does not use the old `/data/allbatches.json`, `/data/batcha.json`, or `/api/batches` fallback probes. To diagnose deployment, open `https://YOUR-PAGES-DOMAIN/api/catalog`: it must display JSON. If it displays a 404 or HTML page, the `functions/api/catalog.js` Pages Function is not being deployed (check the Pages project root/build output configuration). If it displays JSON but no cards appear, the Worker JSON shape or course field names need to be matched.
+
+
+## Branding and player route
+
+- Dashboard brand: **MSM Study** — Management BTF Management.
+- Company attribution: **S.A.G.E Intelligence Pvt. LTD.**
+- Public player URL: `/SAGE/player/` with the original query parameters preserved.
+- `/test/player.html` remains as a compatibility redirect to `/SAGE/player/`.
+- The existing Shaka/HLS player engine and API-signing flow remain shared from `test/live.js`; only the public HTML route and branding were updated.
