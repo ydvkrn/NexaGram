@@ -273,7 +273,7 @@
     <!-- Player config: apiBase points at the main site so this page works on ANY domain -->
     <script>
       window.PLAYER_CONFIG = {
-        apiBase: "",   // "" = same-origin -> hits our own /api/live proxy (functions/api/live.js), which then calls pw.studyparcham.in server-side, avoiding browser CORS entirely
+        apiBase: "",   // Same-origin Pages Functions forward API requests through verify.btfcompany1.workers.dev; browser never calls the upstream API host directly.
         allowedHosts: [],                        // [] = works on any website
         addBatchUrl: "https://verify.btfcompany1.workers.dev/addbatch",
         fallbackSlideImg: "https://i.ibb.co/svXfcmJr"
