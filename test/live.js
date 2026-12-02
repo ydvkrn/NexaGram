@@ -11,7 +11,8 @@
   /* ---------- CONFIG ---------- */
   const CFG = Object.assign({
     apiBase: "",                                   // "" = same origin (recommended: proxy via Pages Functions)
-    secret: "SP_X_NODE_V2_MASTER_2026xuthuyadav",
+    secret: "SP_X_NODE_V2_MASTER_2026xuthuyadav", // Live API signing key
+    videoSecret: "SP_X_NODE_V2_MASTER_2026xuthuxmadman", // Recorded /api/video signing key
     proxyBase: "https://proxy.studyparcham.in/",    // used to build recorded-video CDN URLs
     allowedHosts: [],                               // [] = works on any website
     addBatchUrl: "https://pw.studyparcham.in/addbatch",
@@ -112,9 +113,9 @@
     return JSON.parse(new TextDecoder().decode(plain));
   }
 
-  async function authHeaders() {
+  async function authHeaders(secret = CFG.secret) {
     const ts = Math.floor(Date.now() / 1000).toString();
-    const sig = await generateHMAC(ts + CFG.secret, CFG.secret);
+    const sig = await generateHMAC(ts + secret, secret);
     return { "x-sp-time": ts, "x-sp-signature": sig };
   }
 
@@ -298,10 +299,8 @@
       try {
         const headers = await authHeaders();
         const url =
-          `${CFG.apiBase}/api/live?videoId=${encodeURIComponent(schId)}` +
-          `&batchId=${encodeURIComponent(batchId)}&subjectId=${encodeURIComponent(subjectId)}` +
-          `&liveId=${encodeURIComponent(liveId)}` +
-          (tagId ? `&tagId=${encodeURIComponent(tagId)}` : "") +
+          `${CFG.apiBase}/api/live/?video_id=${encodeURIComponent(schId)}` +
+          `&batch_id=${encodeURIComponent(batchId)}&subject_id=${encodeURIComponent(subjectId)}` +
           (isRefresh ? `&_t=${Date.now()}` : "");
 
         res = await fetch(url, { headers, signal: ctrl.signal });
@@ -335,12 +334,12 @@
 
       let body = raw;
       if (raw.encryptedData) {
-        try { body = await decryptResponse(raw.encryptedData, CFG.secret); } catch (_) { body = raw; }
+        try { body = await decryptResponse(raw.encryptedData, CFG.videoSecret); } catch (_) { body = raw; }
       }
 
       const notLive =
         res.status === 404 || res.status === 410 ||
-        /not live|ended|unavailable|VIDEO_NOT_AVAILABLE/i.test(body.error || raw.error || "");
+        /not live|ended|unavailable|VIDEO_NOT_AVAILABLE|Video source failed/i.test(body.error || raw.error || "");
       if (notLive) {
         const e = new Error("LIVE_NOT_AVAILABLE");
         e.liveEnded = true;
@@ -390,7 +389,8 @@
 
   /* ---------- API: RECORDED VIDEO ---------- */
   async function fetchVideoApiData() {
-    const headers = await authHeaders();
+    if (!CFG.videoSecret) throw new Error("Recorded API signing key is not configured.");
+    const headers = await authHeaders(CFG.videoSecret);
     const url =
       `${CFG.apiBase}/api/video/?batchId=${encodeURIComponent(batchId)}` +
       `&contentId=${encodeURIComponent(childId)}&subjectId=${encodeURIComponent(subjectId)}` +
@@ -482,12 +482,13 @@
       return;
     } catch (err) {
       if (!err.liveEnded && err.message !== "LIVE_NOT_AVAILABLE") {
-        // live failed for a real error (not just "class ended") - still try recorded, but log it
-        console.warn("Live failed, trying recorded fallback:", err.message);
+        console.error("Live API failed; not switching APIs after an auth/network error:", err);
+        updateStatus("Live connection failed: " + err.message, true);
+        return;
       }
     }
 
-    // 2) Fall back to RECORDED video
+    // 2) Fall back to RECORDED video only when the Live API confirms it is unavailable.
     updateStatus("Loading recording...");
     try {
       const body = await fetchVideoApiData();
