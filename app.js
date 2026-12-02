@@ -30,13 +30,17 @@
     $('sidebar').classList.remove('open');
   }
 
-  function extractArray(payload) {
+  function extractArray(payload, depth = 0) {
     if (Array.isArray(payload)) return payload;
-    if (!payload || typeof payload !== 'object') return [];
-    if (Array.isArray(payload.data?.data)) return payload.data.data;
-    if (Array.isArray(payload.data)) return payload.data;
-    if (Array.isArray(payload.batches)) return payload.batches;
-    if (Array.isArray(payload.items)) return payload.items;
+    if (!payload || typeof payload !== 'object' || depth > 3) return [];
+    const candidates = [payload.batches, payload.data, payload.items, payload.courses, payload.result, payload.results];
+    for (const candidate of candidates) {
+      if (Array.isArray(candidate)) return candidate;
+      if (candidate && typeof candidate === 'object') {
+        const nested = extractArray(candidate, depth + 1);
+        if (nested.length) return nested;
+      }
+    }
     return [];
   }
 
@@ -57,12 +61,12 @@
   }
 
   function normalizeBatch(item, source) {
-    const id = item?._id || item?.id || item?.batch_id;
+    const id = item?._id || item?.id || item?.batch_id || item?.batchId;
     if (!id) return null;
     return {
       id: String(id),
-      name: item.name || item.batchName || item.title || 'Untitled course',
-      image: item.imageUrl || item.previewImage || item.photo || item.image || '',
+      name: item.name || item.batchName || item.batch_name || item.title || item.courseName || 'Untitled course',
+      image: item.imageUrl || item.previewImage || item.preview_image || item.photo || item.image || '',
       source: source || 'catalog'
     };
   }
@@ -70,10 +74,9 @@
   async function loadCatalog() {
     $('home-course-grid').innerHTML = '<div class="loading-state" style="grid-column:1/-1">Loading course catalogue…</div>';
     $('all-course-grid').innerHTML = '<div class="loading-state" style="grid-column:1/-1">Loading course catalogue…</div>';
+    // Public course catalogue is fetched through a same-origin Pages Function.
     const sources = [
-      { url: '/data/allbatches.json', name: 'allbatches' },
-      { url: '/data/batcha.json', name: 'batcha' },
-      { url: '/api/batches', name: 'api' }
+      { url: '/api/catalog', name: 'MSM Worker' }
     ];
     const results = await Promise.allSettled(sources.map((s) => safeJson(s.url)));
     const map = new Map();
@@ -93,8 +96,8 @@
     if (!state.batches.length) {
       const missing = results.map((r, i) => r.status === 'rejected' ? `${sources[i].url}: ${r.reason.message}` : null).filter(Boolean);
       const message = successfulSources
-        ? 'The catalog files responded, but they contained no course items.'
-        : 'No course catalog endpoint is available in this project yet. Add /data/allbatches.json or /data/batcha.json, or deploy /api/batches.';
+        ? 'The Worker catalogue responded, but no course items were found. Check that its JSON contains an array, batches, or data list.'
+        : 'Could not load the MSM Worker catalogue. Check the /api/catalog response.';
       const detail = missing.length ? `<div class="muted" style="font-size:10px;margin-top:9px">${escapeHtml(missing.join(' · '))}</div>` : '';
       $('home-course-grid').innerHTML = `<div class="empty-state" style="grid-column:1/-1">${escapeHtml(message)}${detail}</div>`;
       $('all-course-grid').innerHTML = $('home-course-grid').innerHTML;
