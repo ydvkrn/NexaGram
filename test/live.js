@@ -15,8 +15,12 @@
     videoSecret: "SP_X_NODE_V2_MASTER_2026xuthuxmadman", // Recorded /api/video signing key
     proxyBase: "https://proxy.studyparcham.in/",    // used to build recorded-video CDN URLs
     allowedHosts: [],                               // [] = works on any website
+    workerOrigin: "https://verify.btfcompany1.workers.dev",
     addBatchUrl: "https://verify.btfcompany1.workers.dev/addbatch",
-    fallbackSlideImg: "https://i.ibb.co/svXfcmJr"
+    fallbackSlideImg: "https://i.ibb.co/svXfcmJr",
+    adaptiveMode: true,
+    fallbackSecrets: [],
+    extraHeaders: {}
   }, window.PLAYER_CONFIG || {});
 
   if (CFG.allowedHosts.length && !CFG.allowedHosts.includes(location.hostname)) {
@@ -150,7 +154,187 @@
   async function authHeaders(secret = CFG.secret) {
     const ts = Math.floor(Date.now() / 1000).toString();
     const sig = await generateHMAC(ts + secret, secret);
-    return { "x-sp-time": ts, "x-sp-signature": sig };
+    const extra = (CFG.extraHeaders && typeof CFG.extraHeaders === "object") ? CFG.extraHeaders : {};
+    return { ...extra, "x-sp-time": ts, "x-sp-signature": sig };
+  }
+
+  /* ---------- ADAPTIVE SMART RESILIENCE ENGINE ---------- */
+  // Handles backend schema changes, key rotation, plain JSON, proxy/direct failover,
+  // and edge anti-bot/security challenges without breaking playback.
+  async function smartDecryptPayload(raw, preferredSecret) {
+    if (!raw || typeof raw !== "object") return raw;
+    const cipher = raw.encryptedData || raw.encrypted || raw.payload;
+    if (typeof cipher !== "string" || !cipher.trim()) return raw;
+
+    // 1. Try plain JSON or Base64-encoded JSON first (if server disabled encryption)
+    try { return JSON.parse(cipher); } catch (_) {}
+    try {
+      const b64Plain = atob(cipher);
+      if (b64Plain.trim().startsWith("{")) return JSON.parse(b64Plain);
+    } catch (_) {}
+
+    // 2. Try preferred key + cross-key + any configured fallbackSecrets
+    const candidateKeys = [
+      preferredSecret,
+      CFG.videoSecret,
+      CFG.secret,
+      ...(Array.isArray(CFG.fallbackSecrets) ? CFG.fallbackSecrets : [])
+    ].filter((k, idx, arr) => typeof k === "string" && k.length > 0 && arr.indexOf(k) === idx);
+
+    for (const key of candidateKeys) {
+      try {
+        return await decryptResponse(cipher, key);
+      } catch (_) {}
+    }
+    throw new Error("Could not decrypt API response with any configured key.");
+  }
+
+  function extractAnyPlayableUrl(obj, depth = 0) {
+    if (!obj || depth > 6) return "";
+    if (typeof obj === "string") {
+      const s = obj.trim();
+      if (/^https?:\/\/.+/i.test(s) && (/\.(mpd|m3u8|mp4)(\?|$)/i.test(s) || /cloudfront\.net|youtube\.com|youtu\.be|stream|manifest|playlist/i.test(s))) {
+        return s;
+      }
+      return "";
+    }
+    if (Array.isArray(obj)) {
+      for (const item of obj) {
+        const found = extractAnyPlayableUrl(item, depth + 1);
+        if (found) return found;
+      }
+      return "";
+    }
+    if (typeof obj === "object") {
+      const priorityKeys = ["url", "video_url", "stream_url", "mpd_url", "hls_url", "playbackUrl", "manifestUrl", "signedUrl", "src", "file", "tested_url"];
+      for (const k of priorityKeys) {
+        if (typeof obj[k] === "string" && /^https?:\/\//i.test(obj[k].trim())) {
+          return obj[k].trim();
+        }
+      }
+      for (const k of Object.keys(obj)) {
+        const found = extractAnyPlayableUrl(obj[k], depth + 1);
+        if (found) return found;
+      }
+    }
+    return "";
+  }
+
+  function normalizeAdaptiveBody(body) {
+    if (!body || typeof body !== "object") return body;
+    const d = body.data && typeof body.data === "object" ? body.data : body;
+    if (!d.url && !d.video_url && !body.url && !body.video_url) {
+      const discovered = extractAnyPlayableUrl(body);
+      if (discovered) {
+        if (body.data && typeof body.data === "object") {
+          body.data.url = discovered;
+          body.data.video_url = discovered;
+        } else {
+          body.url = discovered;
+          body.video_url = discovered;
+        }
+      }
+    }
+    return body;
+  }
+
+  function looksLikeSecurityChallenge(res, text) {
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if ([401, 403, 429].includes(res.status)) return true;
+    if (ct.includes("text/html") && /challenge|verify|turnstile|captcha|cloudflare|just a moment|proof.?of.?work|security/i.test(text)) {
+      return true;
+    }
+    return false;
+  }
+
+  function showSecurityChallengeUI(verifyUrl, detail) {
+    const errBox = $("error-box");
+    const loader = $("loader");
+    if (loader) loader.style.display = "none";
+    if (!errBox) return;
+    const safeUrl = escapeHtml(verifyUrl || CFG.workerOrigin || location.origin);
+    errBox.innerHTML = `
+      <i class="fas fa-shield-halved" style="font-size:2.3rem;margin-bottom:12px;color:#7c3aed"></i><br>
+      <div style="font-size:1.02rem;font-weight:800;margin-bottom:6px;color:#1e1035">Security Verification Required</div>
+      <div style="font-size:0.86rem;margin-bottom:18px;color:#4a3768;line-height:1.45">${escapeHtml(detail || "Server security check triggered. Complete quick verification and playback will resume automatically.")}</div>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+        <button id="verify-sec-btn" type="button"><i class="fas fa-shield-check"></i> Verify &amp; Resume</button>
+        <button id="retry-btn" type="button"><i class="fas fa-redo-alt"></i> Retry Now</button>
+      </div>`;
+    errBox.style.display = "block";
+    const vBtn = $("verify-sec-btn");
+    if (vBtn) {
+      vBtn.onclick = () => {
+        window.open(safeUrl, "_blank", "noopener");
+        const onFocus = () => {
+          window.removeEventListener("focus", onFocus);
+          errBox.style.display = "none";
+          initPlayer();
+        };
+        window.addEventListener("focus", onFocus);
+      };
+    }
+    const rBtn = $("retry-btn");
+    if (rBtn) {
+      rBtn.onclick = () => {
+        errBox.style.display = "none";
+        initPlayer();
+      };
+    }
+  }
+
+  async function smartAdaptiveFetch(urls, headersBuilder, { timeoutMs = 13000, maxAttempts = 4, silent = false } = {}) {
+    let lastError = null;
+    for (let uIdx = 0; uIdx < urls.length; uIdx++) {
+      const targetUrl = urls[uIdx];
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          const headers = await headersBuilder();
+          const res = await fetch(targetUrl, {
+            headers: { ...headers, "Accept": "application/json, text/plain, */*" },
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: ctrl.signal
+          });
+          clearTimeout(timer);
+
+          if (res.status === 202) {
+            if (!silent) updateStatus(`Connecting securely... (${attempt}/${maxAttempts})`);
+            if (attempt < maxAttempts) await sleep(650 + Math.random() * 250);
+            continue;
+          }
+
+          if ([408, 425, 429, 500, 502, 503, 504].includes(res.status) && attempt < maxAttempts) {
+            if (!silent) updateStatus(`Adapting connection... (${attempt}/${maxAttempts})`);
+            await sleep(Math.min(2200, 350 * attempt + Math.random() * 200));
+            continue;
+          }
+
+          const text = await res.text();
+          if (looksLikeSecurityChallenge(res, text)) {
+            const challengeErr = new Error("SECURITY_CHALLENGE");
+            challengeErr.isSecurityChallenge = true;
+            challengeErr.verifyUrl = CFG.workerOrigin || targetUrl;
+            challengeErr.httpStatus = res.status;
+            lastError = challengeErr;
+            // Try next endpoint (e.g. direct worker) before surfacing challenge UI
+            break;
+          }
+
+          return { res, text, url: targetUrl };
+        } catch (err) {
+          clearTimeout(timer);
+          lastError = err;
+          if (attempt < maxAttempts) {
+            if (!silent) updateStatus(`Reconnecting... (${attempt}/${maxAttempts})`);
+            await sleep(Math.min(1800, 300 * attempt));
+          }
+        }
+      }
+    }
+    throw lastError || new Error("All adaptive video endpoints failed.");
   }
 
   /* ---------- STATUS / ERROR UI ---------- */
@@ -422,14 +606,8 @@
         throw new Error(`Live API returned non-JSON response (HTTP ${res.status})`);
       }
 
-      let body = raw;
-      if (raw.encryptedData) {
-        try {
-          body = await decryptResponse(raw.encryptedData, CFG.secret);
-        } catch (_) {
-          throw new Error("Could not decrypt Live API response. Check the Live API key configuration.");
-        }
-      }
+      let body = await smartDecryptPayload(raw, CFG.secret);
+      body = normalizeAdaptiveBody(body);
 
       const notLive =
         res.status === 404 || res.status === 410 ||
@@ -481,33 +659,41 @@
     return sigRefreshPromise;
   }
 
-  /* ---------- API: RECORDED VIDEO ---------- */
+  /* ---------- API: RECORDED VIDEO (ADAPTIVE SMART) ---------- */
   async function fetchVideoApiData() {
     if (!CFG.videoSecret) throw new Error("Recorded API signing key is not configured.");
-    const headers = await authHeaders(CFG.videoSecret);
-    const url =
-      `${CFG.apiBase}/api/video/?batchId=${encodeURIComponent(batchId)}` +
+    const qs =
+      `?batchId=${encodeURIComponent(batchId)}` +
       `&contentId=${encodeURIComponent(childId)}&subjectId=${encodeURIComponent(subjectId)}` +
       `&videoId=${encodeURIComponent(childId)}&video_id=${encodeURIComponent(childId)}&subject_id=${encodeURIComponent(subjectId)}` +
       `&batch_id=${encodeURIComponent(batchId)}`;
-    const res = await fetch(url, {
-      headers: { ...headers, "Accept": "application/json" },
-      cache: "no-store"
-    });
-    const responseText = await res.text();
+
+    const endpoints = [`${CFG.apiBase}/api/video/${qs}`];
+    if (CFG.adaptiveMode && CFG.workerOrigin && !CFG.apiBase) {
+      endpoints.push(`${CFG.workerOrigin.replace(/\/$/, "")}/api/video/${qs}`);
+    }
+
+    const { res, text: responseText } = await smartAdaptiveFetch(
+      endpoints,
+      () => authHeaders(CFG.videoSecret),
+      { timeoutMs: 14000, maxAttempts: 4 }
+    );
+
     let raw;
     try {
       raw = JSON.parse(responseText);
     } catch (_) {
+      // If server returned a direct stream URL as plain text, adapt automatically!
+      const plainUrl = extractAnyPlayableUrl(responseText);
+      if (plainUrl) {
+        return { success: true, data: { url: plainUrl, video_url: plainUrl }, _recoveredFromPlainText: true };
+      }
       const contentType = res.headers.get("content-type") || "unknown content type";
-      throw new Error(`Recorded video API returned ${contentType} instead of JSON (HTTP ${res.status}). Check the /api/video/ Pages Function and upstream response.`);
+      throw new Error(`Recorded video API returned ${contentType} instead of JSON (HTTP ${res.status}).`);
     }
-    // Some aggregator failures still include API2's tested CloudFront MPD.
-    // Its verifier may label DASH as an HLS/M3U8 verification failure even
-    // though API2 returned HTTP 200. Prefer that signed MPD through the
-    // configured media proxy, instead of sending it to the HLS-only fallback.
+
     if (raw.api === 0 && raw.debug_errors) {
-      const testedUrl = raw.debug_errors?.api2?.tested_url || "";
+      const testedUrl = raw.debug_errors?.api2?.tested_url || extractAnyPlayableUrl(raw.debug_errors);
       if (testedUrl) {
         let tested;
         try { tested = new URL(testedUrl); } catch (_) {}
@@ -531,21 +717,16 @@
       throw new Error("Recorded API failed. API1: " + api1 + ". API2: " + api2 + ".");
     }
 
-    let body = raw;
-    if (raw.encryptedData) {
-      try {
-        body = await decryptResponse(raw.encryptedData, CFG.videoSecret);
-      } catch (_) {
-        throw new Error("Could not decrypt Recorded API response. Check the Recorded API key configuration.");
-      }
-    }
+    let body = await smartDecryptPayload(raw, CFG.videoSecret);
+    body = normalizeAdaptiveBody(body);
+
     const notFound = res.status === 404 || body.message === "Video source failed" || raw.error === "VIDEO_NOT_AVAILABLE";
     if (notFound) throw new Error("VIDEO_NOT_AVAILABLE");
 
     const d = body.data || body;
     const dataUrl = d?.url;
     const videoUrl = d?.video_url || body?.video_url || body?.url;
-    if (body.error || (!body.success && body.status !== 200 && !dataUrl && !videoUrl)) {
+    if (body.error && !dataUrl && !videoUrl) {
       throw new Error(body.error || JSON.stringify(body));
     }
     if (!dataUrl && !videoUrl) throw new Error("Invalid video API response");
@@ -811,10 +992,11 @@
       mode = "recorded";
       await playRecorded(body);
     } catch (err) {
-      if (err.message === "VIDEO_NOT_AVAILABLE") {
+      if (err && err.isSecurityChallenge) {
+        showSecurityChallengeUI(err.verifyUrl, "Your server security shield requested a quick verification (HTTP " + (err.httpStatus || "403") + ").");
+      } else if (err.message === "VIDEO_NOT_AVAILABLE") {
         showAddBatchPopup();
       } else if (/Video source failed|CloudFront.*verification failed/i.test(err.message)) {
-        // The upstream API can return an aggregate verification error while its backup route is still available.
         await loadStreamFallback(err.message);
       } else {
         updateStatus("Error: " + err.message, true);
