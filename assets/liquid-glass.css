@@ -995,3 +995,6 @@ a { color: inherit; text-decoration: none; }
     height: 36px;
   }
 }
+
+/* Embedded notes PDF viewer */
+.pdf-viewer-modal{position:fixed;inset:0;z-index:1000;background:rgba(14,10,28,.72);backdrop-filter:blur(12px);display:grid;place-items:center;padding:clamp(8px,2vw,24px)}.pdf-viewer-modal.hidden{display:none}.pdf-viewer-shell{width:min(1100px,100%);height:min(92vh,900px);background:var(--panel,#fff);border:1px solid var(--line,rgba(100,80,140,.2));border-radius:18px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 24px 80px rgba(0,0,0,.3)}.pdf-viewer-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;gap:12px}.pdf-viewer-head button{border:0;background:transparent;font-size:28px;line-height:1;cursor:pointer;color:inherit}#pdf-viewer-frame{border:0;flex:1;width:100%;min-height:0;background:#fff}
