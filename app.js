@@ -6,7 +6,7 @@
     batches: [], filtered: [], currentBatch: null, batchDetails: null,
     subjects: [], currentSubject: null, chapters: [], currentTopic: null,
     contentFilter: 'ALL', contentPage: 1, contentSkip: 0, contentSeen: new Set(), isLoading: false, todayClasses: [],
-    catalogPage: 1, catalogHasMore: false, catalogLoading: false, catalogQuery: '', catalogSort: 'az', catalogAbort: null
+    catalogPage: 1, catalogHasMore: false, catalogLoading: false, catalogQuery: '', catalogSort: 'az', catalogAbort: null, favorites: [], history: [], activeBatchId: '', liveRequestId: 0
   };
 
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -22,10 +22,10 @@
   }
 
   function setView(name) {
-    const map = { home: 'view-home', courses: 'view-courses', live: 'view-live', course: 'view-course', chapters: 'view-chapters', content: 'view-content', empty: 'view-empty' };
+    const map = { home: 'view-home', courses: 'view-courses', live: 'view-live', favorites: 'view-favorites', history: 'view-history', continue: 'view-continue', course: 'view-course', chapters: 'view-chapters', content: 'view-content', empty: 'view-empty' };
     Object.values(map).forEach((id) => $(id)?.classList.remove('active'));
     $(map[name] || map.empty)?.classList.add('active');
-    const label = { home: 'Overview', courses: 'All Courses', live: 'Live Classes', course: state.currentBatch?.name || 'Current Course', chapters: state.currentSubject?.name || 'Chapters', content: state.currentTopic?.name || 'Content', empty: 'Workspace' };
+    const label = { home: 'Overview', courses: 'All Courses', live: 'Live Classes', favorites: 'My Favorites', history: 'Recently Watched', continue: 'Continue Learning', course: state.currentBatch?.name || 'Current Course', chapters: state.currentSubject?.name || 'Chapters', content: state.currentTopic?.name || 'Content', empty: 'Workspace' };
     $('crumb-current').textContent = label[name] || 'Workspace';
     document.querySelectorAll('[data-nav]').forEach((button) => button.classList.toggle('active', button.dataset.nav === (name === 'course' || name === 'chapters' || name === 'content' ? 'current' : name)));
     $('sidebar').classList.remove('open');
@@ -202,7 +202,8 @@
     $('course-live-list').innerHTML = '<div class="loading-state">Loading today’s classes…</div>';
     setView('course');
     localStorage.setItem('msm_last_batch_id', batch.id);
-    await Promise.allSettled([loadBatchDetails(), loadTodayClasses()]);
+    state.activeBatchId = batch.id; updateCourseFavoriteButton();
+    await Promise.allSettled([loadBatchDetails(), loadTodayClasses()]); await refreshPersonalLibrary();
   }
 
   async function loadBatchDetails() {
@@ -231,6 +232,43 @@
       return `<button class="subject-item" data-open-subject="${escapeHtml(id)}"><span class="subject-icon">${escapeHtml(initials)}</span><span><strong>${escapeHtml(label)}</strong><small>Open chapters and study material</small></span><span class="chev">›</span></button>`;
     }).join('');
   }
+
+
+  const storage = window.MSMStorage || null;
+  function favoriteKey(type, ids) { return storage ? storage.makeFavKey(type, ids) : type + ':' + (Array.isArray(ids) ? ids.join(':') : ids); }
+  function courseFavoriteRecord(batch) { return { favKey: favoriteKey('course', [batch.id]), type: 'course', id: batch.id, batchId: batch.id, batchName: batch.name, title: batch.name, subtitle: 'Course · MSM Study', thumbnail: batch.image || '' }; }
+  async function updateCourseFavoriteButton() { const b = $('course-fav-btn'); if (!b || !state.currentBatch) return; const saved = storage ? await storage.isFavorite(courseFavoriteRecord(state.currentBatch).favKey) : false; b.textContent = saved ? '★ Saved Course' : '☆ Save Course'; b.setAttribute('aria-pressed', String(saved)); }
+  async function toggleFavoriteRecord(record) { if (!storage) { showToast('Browser storage is unavailable.'); return; } const result = await storage.toggleFavorite(record); showToast(result.saved ? 'Added to My Favorites.' : 'Removed from My Favorites.'); await refreshPersonalLibrary(); if (record.type === 'course') await updateCourseFavoriteButton(); }
+  async function refreshPersonalLibrary() {
+    if (!storage) return;
+    try { state.favorites = await storage.getAllFavorites(); state.history = await storage.getAllHistory(); $('stat-favorites').textContent = String(state.favorites.length); $('stat-completed').textContent = String(state.history.filter(x => x.completed).length); $('nav-badge-favs').textContent = String(state.favorites.length); $('nav-badge-continue').textContent = String(state.history.filter(x => !x.completed).length); renderFavorites(); renderHistory(); }
+    catch (e) { console.warn('[MSM Study] Personal library refresh failed:', e); }
+  }
+  function renderFavorites() {
+    const target = $('favorites-list'); if (!target) return;
+    const filter = document.querySelector('[data-fav-filter].active')?.dataset.favFilter || 'all';
+    const items = state.favorites.filter(x => filter === 'all' || x.type === filter || (filter === 'resource' && /resource|note|pdf/i.test(x.type)));
+    if (!items.length) { setPanelMessage('favorites-list', state.favorites.length ? 'No saved items in this filter.' : 'Save a course, chapter, lecture or note using its star button.'); return; }
+    target.innerHTML = items.map(x => '<div class="content-item"><div class="content-icon">★</div><div class="row-info"><strong>' + escapeHtml(x.title || x.batchName || 'Saved item') + '</strong><small>' + escapeHtml(x.subtitle || x.type || 'Saved') + '</small></div>' + (x.type === 'course' ? '<button class="small-btn" data-open-favorite-course="' + escapeHtml(x.batchId || x.id) + '">Open</button>' : '<button class="small-btn" data-remove-favorite="' + escapeHtml(x.favKey) + '">Remove</button>') + '</div>').join('');
+  }
+  function renderHistory() {
+    const target = $('history-list'), cont = $('continue-page-grid'); if (!target || !cont) return;
+    const filter = document.querySelector('[data-history-filter].active')?.dataset.historyFilter || 'all';
+    const filtered = state.history.filter(x => filter === 'all' || (filter === 'completed' ? x.completed : !x.completed));
+    const row = x => '<div class="content-item"><div class="content-icon">' + (x.completed ? '✓' : '▶') + '</div><div class="row-info"><strong>' + escapeHtml(x.title || 'Recorded lecture') + '</strong><small>' + escapeHtml(x.batchName || 'Course') + ' · ' + Math.round(Number(x.percent) || 0) + '% watched</small></div><button class="small-btn" data-resume-history="' + escapeHtml(x.videoId) + '">Resume</button></div>';
+    target.innerHTML = filtered.length ? filtered.map(row).join('') : '<div class="empty-state">No watch history in this filter yet.</div>';
+    const unfinished = state.history.filter(x => !x.completed).slice(0, 8);
+    cont.innerHTML = unfinished.length ? unfinished.map(row).join('') : '<div class="empty-state">Start a recorded lecture and your progress will appear here.</div>';
+    $('home-continue-section')?.classList.toggle('hidden', !unfinished.length);
+    $('home-continue-grid').innerHTML = unfinished.slice(0, 4).map(row).join('');
+  }
+  async function openFavoriteCourse(id) {
+    let batch = state.batches.find(x => x.id === String(id));
+    if (!batch) { try { const res = await fetch('/api/catalog?q=' + encodeURIComponent(id) + '&limit=60'); if (res.ok) { const p = await res.json(); const rows = Array.isArray(p.items) ? p.items : extractArray(p); const found = rows.find(x => String(x._id || x.id || x.batch_id) === String(id)); if (found) batch = normalizeBatch(found, 'catalog'); } } catch (_) {} }
+    if (batch) openBatch(batch); else showToast('Saved course not found. Refresh and try again.');
+  }
+  function openPdfViewer(url, title) { if (!/^https?:\/\//i.test(url || '')) { showToast('Invalid PDF link.'); return; } $('pdf-viewer-title').textContent = title || 'Study Notes'; $('pdf-viewer-frame').src = url; $('pdf-viewer-modal').classList.remove('hidden'); document.body.style.overflow = 'hidden'; }
+  function closePdfViewer() { $('pdf-viewer-frame').src = 'about:blank'; $('pdf-viewer-modal').classList.add('hidden'); document.body.style.overflow = ''; }
 
   function classInfo(entry) {
     const details = entry?.data || entry?.videoDetails || entry?.data?.videoDetails || entry;
@@ -279,13 +317,17 @@
   }
 
   async function loadTodayClasses() {
+    if (!state.currentBatch) return;
+    const requestId = ++state.liveRequestId;
     const targets = ['course-live-list', 'home-live-list', 'live-page-list'];
     targets.forEach((id) => { if ($(id)) $(id).innerHTML = '<div class="loading-state">Loading today’s classes…</div>'; });
     try {
       const response = await api('pw_tdy_sch', { batchId: state.currentBatch.id });
+      if (requestId !== state.liveRequestId) return;
       const entries = Array.isArray(response?.data) ? response.data : extractArray(response);
       targets.forEach((id) => renderLiveEntries(entries, id));
     } catch (error) {
+      if (requestId !== state.liveRequestId) return;
       targets.forEach((id) => setPanelMessage(id, `${error.message}. The /api/data backend route is needed for schedule data.`, true));
       $('stat-live').textContent = '—';
     }
@@ -424,11 +466,11 @@
       const isVideo = type === 'LECTURE' || type === 'DPP_VIDEOS' || type === 'BATCH_SCHEDULE_VIDEO' || item?.isVideoLecture || item?.videoDetails?.videoUrl || item?.url;
       const streamCandidate = item?.videoDetails?.videoUrl || item?.videoDetails?.video_url || item?.videoDetails?.url || item?.videoUrl || item?.video_url || (isVideo ? item?.url : '');
       const streamUrl = typeof streamCandidate === 'string' && (streamCandidate.startsWith('https://') || streamCandidate.startsWith('http://')) ? streamCandidate : '';
-      const attachment = item?.attachment;
-      const pdf = item?.url || item?.pdfUrl || (attachment?.baseUrl && attachment?.key ? attachment.baseUrl + attachment.key : '');
+      const attachment = item?.attachment || item?.attachmentIds?.[0] || item?.attachments?.[0] || item?.homeworkIds?.[0]?.attachmentIds?.[0];
+      const pdf = item?.url || item?.pdfUrl || item?.fileUrl || (attachment?.baseUrl && attachment?.key ? attachment.baseUrl + attachment.key : '');
       let action = '<span class="tag ended">RESOURCE</span>';
       if (isVideo && id) action = `<button class="small-btn" data-play-recorded="${escapeHtml(id)}" data-item-title="${escapeHtml(title)}" data-video-url="${escapeHtml(streamUrl)}">Play ↗</button>`;
-      else if (pdf && /^https?:\/\//i.test(pdf)) action = `<a class="small-btn" href="${escapeHtml(pdf)}" target="_blank" rel="noopener">Open ↗</a>`;
+      else if (pdf && /^https?:\/\//i.test(pdf)) action = `<button class="small-btn" data-open-pdf="${escapeHtml(pdf)}" data-pdf-title="${escapeHtml(title)}">Open PDF ↗</button>`;
       const icon = isVideo ? '▶' : (String(type).includes('DPP') ? '✎' : '▤');
       added += 1;
       return `<div class="content-item"><div class="content-icon">${icon}</div><div class="row-info"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(type)}${id ? ` · ${escapeHtml(String(id).slice(-8))}` : ''}</small></div>${action}</div>`;
@@ -481,12 +523,18 @@
     if (live) { playLive(Number(live.dataset.playLive)); return; }
     const video = event.target.closest('[data-play-recorded]');
     if (video) { playRecorded(video.dataset.playRecorded, video.dataset.itemTitle, video.dataset.videoUrl || ''); return; }
+    const pdf = event.target.closest('[data-open-pdf]'); if (pdf) { openPdfViewer(pdf.dataset.openPdf, pdf.dataset.pdfTitle); return; }
+    const openFav = event.target.closest('[data-open-favorite-course]'); if (openFav) { openFavoriteCourse(openFav.dataset.openFavoriteCourse); return; }
+    const removeFav = event.target.closest('[data-remove-favorite]'); if (removeFav && storage) { storage.removeFavorite(removeFav.dataset.removeFavorite).then(refreshPersonalLibrary); return; }
+    const resume = event.target.closest('[data-resume-history]'); if (resume) { const item = state.history.find(x => String(x.videoId) === String(resume.dataset.resumeHistory)); if (item) { const url = new URL('/test/player.html', location.origin); url.searchParams.set('videoId', item.videoId); url.searchParams.set('lectureId', item.lectureId || item.videoId); url.searchParams.set('batchId', item.batchId); url.searchParams.set('title', item.title || 'Continue lecture'); if (item.subjectId) url.searchParams.set('subjectId', item.subjectId); if (item.tagId) url.searchParams.set('tagId', item.tagId); window.open(url.href, '_blank', 'noopener'); } return; }
     const filter = event.target.closest('[data-filter]');
     if (filter) {
       document.querySelectorAll('[data-filter]').forEach((button) => button.classList.toggle('active', button === filter));
       loadContent(filter.dataset.filter);
       return;
     }
+    const favFilter = event.target.closest('[data-fav-filter]'); if (favFilter) { document.querySelectorAll('[data-fav-filter]').forEach(b => b.classList.toggle('active', b === favFilter)); renderFavorites(); return; }
+    const historyFilter = event.target.closest('[data-history-filter]'); if (historyFilter) { document.querySelectorAll('[data-history-filter]').forEach(b => b.classList.toggle('active', b === historyFilter)); renderHistory(); return; }
     const back = event.target.closest('[data-back]');
     if (back) { setView(back.dataset.back); return; }
   }
@@ -501,6 +549,11 @@
   $('catalog-more')?.addEventListener('click', loadMoreCatalog);
   $('course-sort')?.addEventListener('change', (event) => loadCatalog({ reset: true, sort: event.target.value }));
   $('live-refresh').addEventListener('click', () => state.currentBatch ? loadTodayClasses().then(() => showToast('Schedule refreshed.')) : showToast('Open a course first.'));
+  $('live-course-select')?.addEventListener('change', e => openFavoriteCourse(e.target.value));
+  $('course-fav-btn')?.addEventListener('click', () => state.currentBatch && toggleFavoriteRecord(courseFavoriteRecord(state.currentBatch)));
+  $('subject-fav-btn')?.addEventListener('click', () => state.currentSubject && toggleFavoriteRecord({ favKey: favoriteKey('subject', [state.currentBatch?.id, state.currentSubject.id]), type: 'subject', id: state.currentSubject.id, batchId: state.currentBatch?.id, batchName: state.currentBatch?.name, subjectId: state.currentSubject.id, subjectName: state.currentSubject.name, title: state.currentSubject.name, subtitle: state.currentBatch?.name || 'Subject' }));
+  $('topic-fav-btn')?.addEventListener('click', () => state.currentTopic && toggleFavoriteRecord({ favKey: favoriteKey('chapter', [state.currentBatch?.id, state.currentSubject?.id, state.currentTopic.id]), type: 'chapter', id: state.currentTopic.id, batchId: state.currentBatch?.id, batchName: state.currentBatch?.name, subjectId: state.currentSubject?.id, subjectName: state.currentSubject?.name, topicId: state.currentTopic.id, topicName: state.currentTopic.name, title: state.currentTopic.name, subtitle: (state.currentBatch?.name || '') + ' · ' + (state.currentSubject?.name || '') }));
+  $('pdf-viewer-close')?.addEventListener('click', closePdfViewer); $('pdf-viewer-modal')?.addEventListener('click', e => { if (e.target.id === 'pdf-viewer-modal') closePdfViewer(); }); $('view-all-continue')?.addEventListener('click', () => setView('continue'));
   $('content-more').addEventListener('click', () => loadContent(state.contentFilter, true));
   $('mobile-menu').addEventListener('click', () => $('sidebar').classList.toggle('open'));
   document.addEventListener('keydown', (event) => {
@@ -509,12 +562,9 @@
   });
 
   async function boot() {
-    await loadCatalog();
+    await refreshPersonalLibrary(); await loadCatalog();
     const lastId = localStorage.getItem('msm_last_batch_id');
-    if (lastId) {
-      const last = state.batches.find((batch) => batch.id === lastId);
-      if (last) $('course-subtitle').textContent = `Last opened · ${last.name}`;
-    }
+    if (lastId) { let last = state.batches.find(batch => batch.id === lastId); if (!last) { try { const res = await fetch('/api/catalog?q=' + encodeURIComponent(lastId) + '&limit=60'); if (res.ok) { const p = await res.json(); const rows = Array.isArray(p.items) ? p.items : extractArray(p); const found = rows.find(x => String(x._id || x.id || x.batch_id) === String(lastId)); if (found) last = normalizeBatch(found, 'catalog'); } } catch (e) { console.warn('[MSM Study] Active course restore failed:', e); } } if (last) await openBatch(last); }
   }
 
   boot().catch((error) => {
