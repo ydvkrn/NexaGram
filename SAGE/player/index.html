@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-player-theme="obsidian">
+<html lang="en" data-player-theme="white-purple">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f7f4ff" />
   <title>MSM Study | S.A.G.E Intelligence</title>
 
   <link rel="preconnect" href="https://verify.btfcompany1.workers.dev">
@@ -10,7 +11,7 @@
   <link rel="icon" href="/main.ico" type="image/x-icon">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/player-glass.css?v=20261203-4">
+  <link rel="stylesheet" href="/assets/player-glass.css?v=20261203-wp1">
 
   <!-- Video Player Engine (preserved untouched) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.3.6/shaka-player.compiled.min.js"></script>
@@ -31,7 +32,7 @@
       <div class="status-text" id="status-text">Loading...</div>
     </div>
 
-    <div class="buffer-spinner" id="buffer-spinner"></div>
+    <div class="buffer-spinner" id="buffer-spinner" aria-hidden="true"></div>
 
     <div class="player-toast" id="player-toast" role="status" aria-live="polite"></div>
 
@@ -130,7 +131,7 @@
         </div>
       </div>
 
-      <!-- Liquid Glass Settings Floating Menu -->
+      <!-- White-Purple Glass Settings Floating Menu -->
       <div class="settings-float" id="settings-float" role="dialog" aria-label="Player settings">
         <div class="settings-header" id="settings-back-btn"><i class="fas fa-arrow-left"></i> <span>Back</span></div>
         <div class="settings-menu-panel active" id="menu-main">
