@@ -241,7 +241,8 @@
   async function toggleFavoriteRecord(record) { if (!storage) { showToast('Browser storage is unavailable.'); return; } const result = await storage.toggleFavorite(record); showToast(result.saved ? 'Added to My Favorites.' : 'Removed from My Favorites.'); await refreshPersonalLibrary(); if (record.type === 'course') await updateCourseFavoriteButton(); }
   async function refreshPersonalLibrary() {
     if (!storage) return;
-    try { state.favorites = await storage.getAllFavorites(); state.history = await storage.getAllHistory(); $('stat-favorites').textContent = String(state.favorites.length); $('stat-completed').textContent = String(state.history.filter(x => x.completed).length); $('nav-badge-favs').textContent = String(state.favorites.length); $('nav-badge-continue').textContent = String(state.history.filter(x => !x.completed).length); renderFavorites(); renderHistory(); }
+    try { state.favorites = await storage.getAllFavorites(); state.history = await storage.getAllHistory();
+      const liveSelect = $('live-course-select'); if (liveSelect) { const courseOptions = state.favorites.filter(x => x.type === 'course').map(x => '<option value="' + escapeHtml(x.batchId || x.id) + '">' + escapeHtml(x.title || x.batchName || 'Saved course') + '</option>'); if (state.currentBatch && !state.favorites.some(x => x.type === 'course' && String(x.batchId || x.id) === String(state.currentBatch.id))) courseOptions.unshift('<option value="' + escapeHtml(state.currentBatch.id) + '">' + escapeHtml(state.currentBatch.name) + '</option>'); liveSelect.innerHTML = courseOptions.length ? courseOptions.join('') : '<option value="">Save a course to add it here</option>'; if (state.currentBatch) liveSelect.value = state.currentBatch.id; } $('stat-favorites').textContent = String(state.favorites.length); $('stat-completed').textContent = String(state.history.filter(x => x.completed).length); $('nav-badge-favs').textContent = String(state.favorites.length); $('nav-badge-continue').textContent = String(state.history.filter(x => !x.completed).length); renderFavorites(); renderHistory(); }
     catch (e) { console.warn('[MSM Study] Personal library refresh failed:', e); }
   }
   function renderFavorites() {
@@ -471,9 +472,11 @@
       let action = '<span class="tag ended">RESOURCE</span>';
       if (isVideo && id) action = `<button class="small-btn" data-play-recorded="${escapeHtml(id)}" data-item-title="${escapeHtml(title)}" data-video-url="${escapeHtml(streamUrl)}">Play ↗</button>`;
       else if (pdf && /^https?:\/\//i.test(pdf)) action = `<button class="small-btn" data-open-pdf="${escapeHtml(pdf)}" data-pdf-title="${escapeHtml(title)}">Open PDF ↗</button>`;
+      const favType = isVideo ? 'lecture' : (pdf ? 'resource' : '');
+      const saveButton = id && favType ? `<button class="small-btn" data-save-content="${escapeHtml(id)}" data-save-type="${favType}" data-save-title="${escapeHtml(title)}" data-save-url="${escapeHtml(pdf || '')}" aria-label="Save to favorites">☆</button>` : '';
       const icon = isVideo ? '▶' : (String(type).includes('DPP') ? '✎' : '▤');
       added += 1;
-      return `<div class="content-item"><div class="content-icon">${icon}</div><div class="row-info"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(type)}${id ? ` · ${escapeHtml(String(id).slice(-8))}` : ''}</small></div>${action}</div>`;
+      return `<div class="content-item"><div class="content-icon">${icon}</div><div class="row-info"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(type)}${id ? ` · ${escapeHtml(String(id).slice(-8))}` : ''}</small></div>${saveButton}${action}</div>`;
     }).join('');
     if (html) $('content-list').insertAdjacentHTML('beforeend', html);
     return added;
@@ -523,6 +526,7 @@
     if (live) { playLive(Number(live.dataset.playLive)); return; }
     const video = event.target.closest('[data-play-recorded]');
     if (video) { playRecorded(video.dataset.playRecorded, video.dataset.itemTitle, video.dataset.videoUrl || ''); return; }
+    const saveContent = event.target.closest('[data-save-content]'); if (saveContent) { const type = saveContent.dataset.saveType; toggleFavoriteRecord({ favKey: favoriteKey(type, [state.currentBatch?.id, state.currentSubject?.id, state.currentTopic?.id, saveContent.dataset.saveContent]), type, id: saveContent.dataset.saveContent, batchId: state.currentBatch?.id, batchName: state.currentBatch?.name, subjectId: state.currentSubject?.id, subjectName: state.currentSubject?.name, topicId: state.currentTopic?.id, topicName: state.currentTopic?.name, title: saveContent.dataset.saveTitle, subtitle: state.currentBatch?.name + ' · ' + state.currentSubject?.name, url: saveContent.dataset.saveUrl, contentType: type }); return; }
     const pdf = event.target.closest('[data-open-pdf]'); if (pdf) { openPdfViewer(pdf.dataset.openPdf, pdf.dataset.pdfTitle); return; }
     const openFav = event.target.closest('[data-open-favorite-course]'); if (openFav) { openFavoriteCourse(openFav.dataset.openFavoriteCourse); return; }
     const removeFav = event.target.closest('[data-remove-favorite]'); if (removeFav && storage) { storage.removeFavorite(removeFav.dataset.removeFavorite).then(refreshPersonalLibrary); return; }
