@@ -60,7 +60,7 @@
   function firstImage(...values) {
     for (const value of values) {
       const candidate = typeof value === 'string' ? value : (value?.url || value?.src || value?.secure_url || '');
-      if (/^(https?:)?\\/\\//i.test(candidate) || candidate.startsWith('/')) return candidate;
+      if (candidate.startsWith('http://') || candidate.startsWith('https://') || candidate.startsWith('//') || candidate.startsWith('/')) return candidate;
     }
     return '';
   }
@@ -508,12 +508,12 @@
       const isVideo = type === 'LECTURE' || type === 'DPP_VIDEOS' || type === 'BATCH_SCHEDULE_VIDEO' || item?.isVideoLecture || item?.videoDetails?.videoUrl || item?.videoDetails?.video_url || item?.videoUrl || item?.video_url || urlLooksVideo;
       const streamCandidate = item?.videoDetails?.videoUrl || item?.videoDetails?.video_url || item?.videoDetails?.url || item?.videoUrl || item?.video_url || (isVideo ? directUrl : '');
       const streamUrl = typeof streamCandidate === 'string' && (streamCandidate.startsWith('https://') || streamCandidate.startsWith('http://')) ? streamCandidate : '';
-      const pdf = item?.pdfUrl || item?.fileUrl || item?.documentUrl || item?.attachmentUrl || (attachment?.baseUrl && attachment?.key ? attachment.baseUrl + attachment.key : '') || (String(item?.url || '').match(/\\.pdf(?:[?#]|$)/i) ? item.url : '');
+      const pdf = item?.pdfUrl || item?.fileUrl || item?.documentUrl || item?.attachmentUrl || (attachment?.baseUrl && attachment?.key ? attachment.baseUrl + attachment.key : '') || (String(item?.url || '').toLowerCase().includes('.pdf') ? item.url : '');
       const thumbnail = firstImage(item?.thumbnail, item?.thumbnailUrl, item?.image, item?.imageUrl, item?.previewImage, item?.coverImage, item?.videoDetails?.image, item?.videoDetails?.thumbnail, item?.videoDetails?.thumbnailUrl, item?.attachment?.thumbnail, item?.attachments?.[0]?.thumbnail, item?.dppQuizDetails?.test?.image);
-      const cleanTitle = String(title).replace(/\\.(pdf|docx?|pptx?)(?:[?#].*)?$/i, '');
+      const cleanTitle = String(title).replace(/\.(pdf|docx?|pptx?)(?:[?#].*)?$/i, '');
       let action = '<span class="tag ended">RESOURCE</span>';
       if (isVideo && id) action = '<span class="content-open-hint">Open lecture ↗</span>';
-      else if (pdf && /^https?:\\/\\//i.test(pdf)) action = `<button class="small-btn" data-open-pdf="${escapeHtml(pdf)}" data-pdf-title="${escapeHtml(cleanTitle)}">Open PDF ↗</button>`;
+      else if (pdf && (pdf.startsWith('https://') || pdf.startsWith('http://'))) action = '<button class="small-btn" data-open-pdf="' + escapeHtml(pdf) + '" data-pdf-title="' + escapeHtml(cleanTitle) + '">Open PDF ↗</button>';
       const favType = isVideo ? 'lecture' : (pdf ? 'resource' : '');
       const saveButton = id && favType ? `<button class="small-btn" data-save-content="${escapeHtml(id)}" data-save-type="${favType}" data-save-title="${escapeHtml(title)}" data-save-url="${escapeHtml(pdf || '')}" aria-label="Save to favorites">☆</button>` : '';
       const icon = isVideo ? '▶' : (String(type).includes('DPP') ? '✎' : '▤');
