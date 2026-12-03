@@ -171,7 +171,11 @@
       </article>`;
     }).join('');
     $('home-course-grid').innerHTML = state.filtered.slice(0, 6).length ? makeCards(state.filtered.slice(0, 6)) : '<div class="empty-state" style="grid-column:1/-1">No matching courses found.</div>';
-    $('all-course-grid').innerHTML = state.filtered.length ? makeCards(state.filtered) : '<div class="empty-state" style="grid-column:1/-1">No matching courses found.</div>';
+    const courseFilter = document.querySelector('[data-course-filter].active')?.dataset.courseFilter || 'all';
+    const favoriteIds = new Set(state.favorites.filter(x => x.type === 'course').map(x => String(x.batchId || x.id)));
+    const progressIds = new Set(state.history.filter(x => !x.completed && x.batchId).map(x => String(x.batchId)));
+    const visibleCourses = state.filtered.filter(x => courseFilter === 'favorites' ? favoriteIds.has(String(x.id)) : courseFilter === 'inprogress' ? progressIds.has(String(x.id)) : true);
+    $('all-course-grid').innerHTML = visibleCourses.length ? makeCards(visibleCourses) : '<div class="empty-state" style="grid-column:1/-1">No courses in this filter yet.</div>';
     const more = $('catalog-more');
     if (more) {
       more.classList.toggle('hidden', !state.catalogHasMore);
@@ -343,6 +347,8 @@
       name: subject.subject || subject.name || 'Subject'
     };
     $('subject-title').textContent = state.currentSubject.name;
+    const subjectSaved = storage ? await storage.isFavorite(favoriteKey('subject', [state.currentBatch?.id, state.currentSubject.id])) : false;
+    $('subject-fav-btn').textContent = subjectSaved ? '★' : '☆'; $('subject-fav-btn').setAttribute('aria-pressed', String(subjectSaved));
     $('chapter-list').innerHTML = '<div class="loading-state">Loading chapters…</div>';
     setView('chapters');
     await loadChapters('UNITS');
@@ -380,6 +386,8 @@
     const topic = state.chapters.find((item) => String(item._id) === String(id));
     if (!topic) return;
     state.currentTopic = { id: topic._id, name: topic.name || 'Chapter' };
+    const topicSaved = storage ? await storage.isFavorite(favoriteKey('chapter', [state.currentBatch?.id, state.currentSubject?.id, state.currentTopic.id])) : false;
+    $('topic-fav-btn').textContent = topicSaved ? '★' : '☆'; $('topic-fav-btn').setAttribute('aria-pressed', String(topicSaved));
     $('topic-title').textContent = state.currentTopic.name;
     state.contentFilter = 'ALL';
     document.querySelectorAll('[data-filter]').forEach((button) => button.classList.toggle('active', button.dataset.filter === 'ALL'));
@@ -544,6 +552,8 @@
   }
 
   document.addEventListener('click', handleClick);
+  document.querySelectorAll('[data-course-filter]').forEach((button) => button.addEventListener('click', () => { document.querySelectorAll('[data-course-filter]').forEach((item) => item.classList.toggle('active', item === button)); renderCourses(); }));
+  if (storage) storage.onSync((message) => { if (message?.type === 'favorites' || message?.type === 'history') refreshPersonalLibrary(); });
   $('global-search').addEventListener('input', (event) => filterCatalog(event.target.value));
   $('hero-courses').addEventListener('click', () => setView('courses'));
   $('view-all-courses').addEventListener('click', () => setView('courses'));
