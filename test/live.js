@@ -1744,6 +1744,7 @@
     bind("sheet-overlay", closePanels);
     bind("close-chat", () => closePanels(null, true));
     bind("close-timeline", () => closePanels(null, true));
+    bind("notes-pdf-close", () => { const modal = $("notes-pdf-modal"), frame = $("notes-pdf-frame"); if (frame) frame.src = "about:blank"; if (modal) modal.classList.remove("active"); });
     bind("btn-copy-link", () => { navigator.clipboard.writeText(window.location.href); closePanels(null, true); });
   });
 
