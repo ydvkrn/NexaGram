@@ -254,7 +254,7 @@
     const filter = document.querySelector('[data-fav-filter].active')?.dataset.favFilter || 'all';
     const items = state.favorites.filter(x => filter === 'all' || x.type === filter || (filter === 'resource' && /resource|note|pdf/i.test(x.type)));
     if (!items.length) { setPanelMessage('favorites-list', state.favorites.length ? 'No saved items in this filter.' : 'Save a course, chapter, lecture or note using its star button.'); return; }
-    target.innerHTML = items.map(x => '<div class="content-item"><div class="content-icon">★</div><div class="row-info"><strong>' + escapeHtml(x.title || x.batchName || 'Saved item') + '</strong><small>' + escapeHtml(x.subtitle || x.type || 'Saved') + '</small></div>' + (x.type === 'course' ? '<button class="small-btn" data-open-favorite-course="' + escapeHtml(x.batchId || x.id) + '">Open</button>' : '<button class="small-btn" data-remove-favorite="' + escapeHtml(x.favKey) + '">Remove</button>') + '</div>').join('');
+    target.innerHTML = items.map(x => '<div class="content-item"><div class="content-icon">★</div><div class="row-info"><strong>' + escapeHtml(x.title || x.batchName || 'Saved item') + '</strong><small>' + escapeHtml(x.subtitle || x.type || 'Saved') + '</small></div>' + (x.type === 'course' ? '<button class="small-btn" data-open-favorite-course="' + escapeHtml(x.batchId || x.id) + '">Open</button>' : (x.type === 'subject' || x.type === 'chapter' ? '<button class="small-btn" data-open-favorite-item="' + escapeHtml(x.favKey) + '">Open</button>' : (x.type === 'resource' && x.url ? '<button class="small-btn" data-open-favorite-pdf="' + escapeHtml(x.favKey) + '">Open PDF</button>' : (x.type === 'lecture' ? '<button class="small-btn" data-open-favorite-lecture="' + escapeHtml(x.favKey) + '">Play</button>' : ''))) + '<button class="small-btn" data-remove-favorite="' + escapeHtml(x.favKey) + '">Remove</button>') + '</div>').join('');
   }
   function renderHistory() {
     const target = $('history-list'), cont = $('continue-page-grid'); if (!target || !cont) return;
@@ -270,7 +270,27 @@
   async function openFavoriteCourse(id) {
     let batch = state.batches.find(x => x.id === String(id));
     if (!batch) { try { const res = await fetch('/api/catalog?q=' + encodeURIComponent(id) + '&limit=60'); if (res.ok) { const p = await res.json(); const rows = Array.isArray(p.items) ? p.items : extractArray(p); const found = rows.find(x => String(x._id || x.id || x.batch_id) === String(id)); if (found) batch = normalizeBatch(found, 'catalog'); } } catch (_) {} }
-    if (batch) openBatch(batch); else showToast('Saved course not found. Refresh and try again.');
+    if (batch) await openBatch(batch); else showToast('Saved course not found. Refresh and try again.');
+  }
+  async function openFavoriteItem(favKey) {
+    const item = state.favorites.find(x => x.favKey === favKey); if (!item) return;
+    await openFavoriteCourse(item.batchId || item.id);
+    if (item.subjectId) await openSubject(item.subjectId);
+    if (item.topicId) await openTopic(item.topicId);
+  }
+  function openFavoriteLecture(favKey) {
+    const item = state.favorites.find(x => x.favKey === favKey); if (!item) return;
+    const url = new URL('/test/player.html', location.origin);
+    url.searchParams.set('videoId', item.id); url.searchParams.set('lectureId', item.id);
+    url.searchParams.set('batchId', item.batchId || ''); url.searchParams.set('title', item.title || 'Saved lecture');
+    if (item.subjectId) url.searchParams.set('subjectId', item.subjectId);
+    if (item.topicId) url.searchParams.set('tagId', item.topicId);
+    window.open(url.href, '_blank', 'noopener');
+  }
+  function openFavoritePdf(favKey) {
+    const item = state.favorites.find(x => x.favKey === favKey);
+    if (item?.url) openPdfViewer(item.url, item.title || 'Study Notes');
+    else showToast('This saved note no longer has a PDF link. Open the chapter to refresh it.');
   }
   function openPdfViewer(url, title) { if (!/^https?:\/\//i.test(url || '')) { showToast('Invalid PDF link.'); return; } $('pdf-viewer-title').textContent = title || 'Study Notes'; $('pdf-viewer-frame').src = url; $('pdf-viewer-modal').classList.remove('hidden'); document.body.style.overflow = 'hidden'; }
   function closePdfViewer() { $('pdf-viewer-frame').src = 'about:blank'; $('pdf-viewer-modal').classList.add('hidden'); document.body.style.overflow = ''; }
@@ -537,6 +557,9 @@
     const saveContent = event.target.closest('[data-save-content]'); if (saveContent) { const type = saveContent.dataset.saveType; toggleFavoriteRecord({ favKey: favoriteKey(type, [state.currentBatch?.id, state.currentSubject?.id, state.currentTopic?.id, saveContent.dataset.saveContent]), type, id: saveContent.dataset.saveContent, batchId: state.currentBatch?.id, batchName: state.currentBatch?.name, subjectId: state.currentSubject?.id, subjectName: state.currentSubject?.name, topicId: state.currentTopic?.id, topicName: state.currentTopic?.name, title: saveContent.dataset.saveTitle, subtitle: state.currentBatch?.name + ' · ' + state.currentSubject?.name, url: saveContent.dataset.saveUrl, contentType: type }); return; }
     const pdf = event.target.closest('[data-open-pdf]'); if (pdf) { openPdfViewer(pdf.dataset.openPdf, pdf.dataset.pdfTitle); return; }
     const openFav = event.target.closest('[data-open-favorite-course]'); if (openFav) { openFavoriteCourse(openFav.dataset.openFavoriteCourse); return; }
+    const openFavItem = event.target.closest('[data-open-favorite-item]'); if (openFavItem) { openFavoriteItem(openFavItem.dataset.openFavoriteItem); return; }
+    const openFavLecture = event.target.closest('[data-open-favorite-lecture]'); if (openFavLecture) { openFavoriteLecture(openFavLecture.dataset.openFavoriteLecture); return; }
+    const openFavPdf = event.target.closest('[data-open-favorite-pdf]'); if (openFavPdf) { openFavoritePdf(openFavPdf.dataset.openFavoritePdf); return; }
     const removeFav = event.target.closest('[data-remove-favorite]'); if (removeFav && storage) { storage.removeFavorite(removeFav.dataset.removeFavorite).then(refreshPersonalLibrary); return; }
     const resume = event.target.closest('[data-resume-history]'); if (resume) { const item = state.history.find(x => String(x.videoId) === String(resume.dataset.resumeHistory)); if (item) { const url = new URL('/test/player.html', location.origin); url.searchParams.set('videoId', item.videoId); url.searchParams.set('lectureId', item.lectureId || item.videoId); url.searchParams.set('batchId', item.batchId); url.searchParams.set('title', item.title || 'Continue lecture'); if (item.subjectId) url.searchParams.set('subjectId', item.subjectId); if (item.tagId) url.searchParams.set('tagId', item.tagId); window.open(url.href, '_blank', 'noopener'); } return; }
     const filter = event.target.closest('[data-filter]');
