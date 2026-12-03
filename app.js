@@ -57,13 +57,21 @@
     return window.ParchamCore(action, params, method, payload);
   }
 
+  function firstImage(...values) {
+    for (const value of values) {
+      const candidate = typeof value === 'string' ? value : (value?.url || value?.src || value?.secure_url || '');
+      if (/^(https?:)?\\/\\//i.test(candidate) || candidate.startsWith('/')) return candidate;
+    }
+    return '';
+  }
+
   function normalizeBatch(item, source) {
     const id = item?._id || item?.id || item?.batch_id;
     if (!id) return null;
     return {
       id: String(id),
       name: item.name || item.batchName || item.title || 'Untitled course',
-      image: item.imageUrl || item.previewImage || item.photo || item.image || '',
+      image: firstImage(item.imageUrl, item.previewImage, item.photo, item.image, item.thumbnail, item.thumbnailUrl, item.coverImage, item.banner, item.bannerUrl, item.courseImage, item.details?.image, item.batchDetails?.image),
       source: source || 'catalog'
     };
   }
@@ -163,7 +171,7 @@
     const makeCards = (list) => list.map((batch, index) => {
       const palette = ['linear-gradient(135deg,#284b78,#537ddb)','linear-gradient(135deg,#116e72,#2eaa9a)','linear-gradient(135deg,#63467e,#a170b5)','linear-gradient(135deg,#9a6136,#e4a45a)'];
       const art = batch.image
-        ? `<img src="${escapeHtml(batch.image)}" alt="" loading="lazy" onerror="this.remove()">`
+        ? `<img src="${escapeHtml(batch.image)}" alt="${escapeHtml(batch.name)}" loading="lazy" decoding="async" onerror="this.classList.add('image-failed')">`
         : '';
       return `<article class="course-card" tabindex="0" role="button" data-open-course="${escapeHtml(batch.id)}">
         <div class="course-art" style="background:${palette[index % palette.length]}">${art}<span class="art-tag">MSM Study · Course</span></div>
@@ -422,6 +430,7 @@
       state.contentSkip = 0;
       state.contentSeen.clear();
       $('content-list').innerHTML = '<div class="loading-state">Fetching chapter content…</div>';
+      const fetchAction = $('content-fetch-action'); if (fetchAction) { fetchAction.disabled = true; fetchAction.textContent = 'Fetching…'; }
     } else {
       $('content-more').disabled = true;
       $('content-more').textContent = 'Loading…';
@@ -479,6 +488,7 @@
     } finally {
       $('content-more').disabled = false;
       $('content-more').textContent = 'Load more';
+      const fetchAction = $('content-fetch-action'); if (fetchAction) { fetchAction.disabled = false; fetchAction.textContent = '↻ Fetch'; }
     }
   }
 
@@ -491,22 +501,30 @@
       const id = item?._id || item?.id || item?.dppQuizDetails?.test?._id || '';
       if (id && state.contentSeen.has(String(id))) return '';
       if (id) state.contentSeen.add(String(id));
-      const title = item?.name || item?.topic || item?.title || `${type} ${index + 1}`;
+      const attachment = item?.attachment || item?.attachmentIds?.[0] || item?.attachments?.[0] || item?.homeworkIds?.[0]?.attachmentIds?.[0] || item?.dppQuizDetails?.test?.attachment;
+      const title = item?.name || item?.topic || item?.title || item?.displayName || attachment?.fileName || attachment?.filename || attachment?.name || item?.fileName || item?.filename || item?.documentName || item?.homeworkName || item?.testName || `${String(type).replace(/_/g, ' ')} · ${index + 1}`;
       const directUrl = typeof item?.url === 'string' ? item.url : '';
       const urlLooksVideo = /\.(m3u8|mpd|mp4|m4v)(?:[?#]|$)/i.test(directUrl);
       const isVideo = type === 'LECTURE' || type === 'DPP_VIDEOS' || type === 'BATCH_SCHEDULE_VIDEO' || item?.isVideoLecture || item?.videoDetails?.videoUrl || item?.videoDetails?.video_url || item?.videoUrl || item?.video_url || urlLooksVideo;
       const streamCandidate = item?.videoDetails?.videoUrl || item?.videoDetails?.video_url || item?.videoDetails?.url || item?.videoUrl || item?.video_url || (isVideo ? directUrl : '');
       const streamUrl = typeof streamCandidate === 'string' && (streamCandidate.startsWith('https://') || streamCandidate.startsWith('http://')) ? streamCandidate : '';
-      const attachment = item?.attachment || item?.attachmentIds?.[0] || item?.attachments?.[0] || item?.homeworkIds?.[0]?.attachmentIds?.[0];
-      const pdf = item?.url || item?.pdfUrl || item?.fileUrl || (attachment?.baseUrl && attachment?.key ? attachment.baseUrl + attachment.key : '');
+      const pdf = item?.pdfUrl || item?.fileUrl || item?.documentUrl || item?.attachmentUrl || (attachment?.baseUrl && attachment?.key ? attachment.baseUrl + attachment.key : '') || (String(item?.url || '').match(/\\.pdf(?:[?#]|$)/i) ? item.url : '');
+      const thumbnail = firstImage(item?.thumbnail, item?.thumbnailUrl, item?.image, item?.imageUrl, item?.previewImage, item?.coverImage, item?.videoDetails?.image, item?.videoDetails?.thumbnail, item?.videoDetails?.thumbnailUrl, item?.attachment?.thumbnail, item?.attachments?.[0]?.thumbnail, item?.dppQuizDetails?.test?.image);
+      const cleanTitle = String(title).replace(/\\.(pdf|docx?|pptx?)(?:[?#].*)?$/i, '');
       let action = '<span class="tag ended">RESOURCE</span>';
-      if (isVideo && id) action = `<button class="small-btn" data-play-recorded="${escapeHtml(id)}" data-item-title="${escapeHtml(title)}" data-video-url="${escapeHtml(streamUrl)}">Play ↗</button>`;
-      else if (pdf && /^https?:\/\//i.test(pdf)) action = `<button class="small-btn" data-open-pdf="${escapeHtml(pdf)}" data-pdf-title="${escapeHtml(title)}">Open PDF ↗</button>`;
+      if (isVideo && id) action = '<span class="content-open-hint">Open lecture ↗</span>';
+      else if (pdf && /^https?:\\/\\//i.test(pdf)) action = `<button class="small-btn" data-open-pdf="${escapeHtml(pdf)}" data-pdf-title="${escapeHtml(cleanTitle)}">Open PDF ↗</button>`;
       const favType = isVideo ? 'lecture' : (pdf ? 'resource' : '');
       const saveButton = id && favType ? `<button class="small-btn" data-save-content="${escapeHtml(id)}" data-save-type="${favType}" data-save-title="${escapeHtml(title)}" data-save-url="${escapeHtml(pdf || '')}" aria-label="Save to favorites">☆</button>` : '';
       const icon = isVideo ? '▶' : (String(type).includes('DPP') ? '✎' : '▤');
+      const thumb = thumbnail ? `<img src="${escapeHtml(thumbnail)}" alt="" loading="lazy" decoding="async" onerror="this.parentElement.classList.add('thumb-fallback');this.remove()">` : '';
+      const meta = [String(type).replace(/_/g, ' '), item?.duration || item?.durationText || item?.time || '', item?.fileSize || item?.size || ''].filter(Boolean).join(' · ');
       added += 1;
-      return `<div class="content-item"><div class="content-icon">${icon}</div><div class="row-info"><strong>${escapeHtml(title)}</strong><small>${escapeHtml(type)}${id ? ` · ${escapeHtml(String(id).slice(-8))}` : ''}</small></div>${saveButton}${action}</div>`;
+      return `<article class="content-item ${isVideo ? 'is-playable' : (pdf ? 'is-document' : '')}" ${isVideo && id ? `role="button" tabindex="0" data-play-recorded="${escapeHtml(id)}" data-item-title="${escapeHtml(cleanTitle)}" data-video-url="${escapeHtml(streamUrl)}"` : ''}>
+        <div class="content-thumb ${isVideo ? 'video' : (pdf ? 'pdf' : 'dpp')}">${thumb || `<span class="thumb-icon">${icon}</span>`}${isVideo ? '<span class="thumb-play" aria-hidden="true">▶</span>' : ''}</div>
+        <div class="row-info"><strong>${escapeHtml(cleanTitle)}</strong><small>${escapeHtml(meta)}${id ? ` · ${escapeHtml(String(id).slice(-8))}` : ''}</small></div>
+        <div class="content-actions">${saveButton}${action}</div>
+      </article>`;
     }).join('');
     if (html) $('content-list').insertAdjacentHTML('beforeend', html);
     return added;
@@ -554,9 +572,9 @@
     if (topic) { openTopic(topic.dataset.openTopic); return; }
     const live = event.target.closest('[data-play-live]');
     if (live) { playLive(Number(live.dataset.playLive)); return; }
-    const video = event.target.closest('[data-play-recorded]');
-    if (video) { playRecorded(video.dataset.playRecorded, video.dataset.itemTitle, video.dataset.videoUrl || ''); return; }
     const saveContent = event.target.closest('[data-save-content]'); if (saveContent) { const type = saveContent.dataset.saveType; toggleFavoriteRecord({ favKey: favoriteKey(type, [state.currentBatch?.id, state.currentSubject?.id, state.currentTopic?.id, saveContent.dataset.saveContent]), type, id: saveContent.dataset.saveContent, batchId: state.currentBatch?.id, batchName: state.currentBatch?.name, subjectId: state.currentSubject?.id, subjectName: state.currentSubject?.name, topicId: state.currentTopic?.id, topicName: state.currentTopic?.name, title: saveContent.dataset.saveTitle, subtitle: state.currentBatch?.name + ' · ' + state.currentSubject?.name, url: saveContent.dataset.saveUrl, contentType: type }); return; }
+    const video = event.target.closest('[data-play-recorded]');
+    if (video && !event.target.closest('[data-save-content]')) { playRecorded(video.dataset.playRecorded, video.dataset.itemTitle, video.dataset.videoUrl || ''); return; }
     const pdf = event.target.closest('[data-open-pdf]'); if (pdf) { openPdfViewer(pdf.dataset.openPdf, pdf.dataset.pdfTitle); return; }
     const openFav = event.target.closest('[data-open-favorite-course]'); if (openFav) { openFavoriteCourse(openFav.dataset.openFavoriteCourse); return; }
     const openFavItem = event.target.closest('[data-open-favorite-item]'); if (openFavItem) { openFavoriteItem(openFavItem.dataset.openFavoriteItem); return; }
@@ -594,6 +612,7 @@
   $('topic-fav-btn')?.addEventListener('click', () => state.currentTopic && toggleFavoriteRecord({ favKey: favoriteKey('chapter', [state.currentBatch?.id, state.currentSubject?.id, state.currentTopic.id]), type: 'chapter', id: state.currentTopic.id, batchId: state.currentBatch?.id, batchName: state.currentBatch?.name, subjectId: state.currentSubject?.id, subjectName: state.currentSubject?.name, topicId: state.currentTopic.id, topicName: state.currentTopic.name, title: state.currentTopic.name, subtitle: (state.currentBatch?.name || '') + ' · ' + (state.currentSubject?.name || '') }));
   $('pdf-viewer-close')?.addEventListener('click', closePdfViewer); $('pdf-viewer-modal')?.addEventListener('click', e => { if (e.target.id === 'pdf-viewer-modal') closePdfViewer(); }); $('view-all-continue')?.addEventListener('click', () => setView('continue'));
   $('content-more').addEventListener('click', () => loadContent(state.contentFilter, true));
+  $('content-fetch-action')?.addEventListener('click', () => loadContent(state.contentFilter));
   $('mobile-menu').addEventListener('click', () => $('sidebar').classList.toggle('open'));
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') $('sidebar').classList.remove('open');
