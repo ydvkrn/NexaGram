@@ -72,6 +72,7 @@
     if (state.catalogLoading) {
       if (!reset) return;
       try { state.catalogAbort?.abort(); } catch (_) {}
+      state.catalogLoading = false;
     }
     if (reset) {
       state.catalogPage = 1;
@@ -112,6 +113,7 @@
       });
       if (!response.ok) throw new Error('Catalogue request failed (HTTP ' + response.status + ')');
       const payload = await response.json();
+      if (controller.signal.aborted) return;
       const rawItems = Array.isArray(payload?.items) ? payload.items : extractArray(payload);
       const seen = new Set(state.batches.map((item) => item.id));
       const incoming = rawItems.map((item) => normalizeBatch(item, 'catalog')).filter((item) => {
@@ -141,9 +143,11 @@
       }
       state.catalogHasMore = false;
     } finally {
-      if (state.catalogAbort === controller) state.catalogAbort = null;
-      state.catalogLoading = false;
-      if (more) {
+      if (state.catalogAbort === controller) {
+        state.catalogAbort = null;
+        state.catalogLoading = false;
+      }
+      if (more && state.catalogAbort === null) {
         more.disabled = false;
         more.textContent = state.catalogHasMore ? 'Load 40 more courses' : 'All courses loaded';
         more.classList.toggle('hidden', !state.catalogHasMore);
