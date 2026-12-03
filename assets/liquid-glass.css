@@ -1015,3 +1015,10 @@ a { color: inherit; text-decoration: none; }
 .content-item .row-info{min-width:0}.content-item .row-info strong{display:block;overflow-wrap:anywhere}.content-item .row-info small{display:block;margin-top:6px}
 .course-art img.image-failed{display:none}#content-fetch-action{white-space:nowrap}
 @media(max-width:640px){.content-item.is-playable,.content-item.is-document{grid-template-columns:112px minmax(0,1fr);gap:12px;padding:11px}.content-thumb{width:112px;height:70px}.content-actions{grid-column:2;justify-content:flex-start}.content-open-hint{font-size:11px}}
+
+.resource-banner{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px 24px;margin-bottom:18px;border-radius:18px;background:linear-gradient(115deg,#21113f 0%,#5531a0 58%,#8058ce 100%);color:#fff;overflow:hidden;position:relative}
+.resource-banner h2{font-size:clamp(19px,2.2vw,26px);margin:5px 0 6px;font-weight:800;letter-spacing:-.5px}
+.resource-banner p{margin:0;color:rgba(255,255,255,.78);font-size:13px;max-width:620px}
+.resource-eyebrow{font-size:10px;font-weight:900;letter-spacing:1.6px;color:#d8c9ff}
+.resource-banner-mark{font-size:52px;color:rgba(255,255,255,.22);padding:0 16px}
+@media(max-width:640px){.resource-banner{padding:17px;border-radius:14px}.resource-banner-mark{font-size:36px;padding:0 4px}}
