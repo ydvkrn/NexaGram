@@ -163,7 +163,7 @@
     if (!statusText && loader) {
       statusText = document.createElement("div");
       statusText.id = "status-text";
-      statusText.style.cssText = "margin-top:15px;font-weight:bold;font-size:14px;color:#fff;letter-spacing:1px;";
+      statusText.style.cssText = "margin-top:15px;font-weight:bold;font-size:14px;color:#e9d5ff;letter-spacing:1px;";
       loader.appendChild(statusText);
     }
 
@@ -178,10 +178,10 @@
         btn.id = "retry-btn";
         btn.innerHTML = '<i class="fas fa-redo-alt me-2"></i> Retry Connection';
         btn.style.cssText =
-          "margin-top:20px;background:#ef4444;color:#fff;border:none;padding:10px 24px;border-radius:25px;font-weight:700;cursor:pointer;box-shadow:0 4px 15px rgba(239,68,68,.4);";
+          "margin-top:20px;background:linear-gradient(135deg,#a855f7,#7e22ce);color:#fff;border:none;padding:10px 24px;border-radius:25px;font-weight:700;cursor:pointer;box-shadow:0 4px 15px rgba(168,85,247,.45);";
         btn.onclick = () => {
           errBox.style.display = "none";
-          if (loader) { loader.style.background = "#000"; loader.style.display = "flex"; }
+          if (loader) { loader.style.background = ""; loader.style.display = "flex"; }
           initPlayer();
         };
         errBox.appendChild(btn);
@@ -642,7 +642,8 @@
       const retry = { maxAttempts: 5, baseDelay: 500, backoffFactor: 1.5, fuzzFactor: 0.2, timeout: 20000 };
       shakaPlayer.configure({
         manifest: { retryParameters: retry },
-        streaming: { bufferingGoal: 25, rebufferingGoal: 3, bufferBehind: 45, retryParameters: retry }
+        streaming: { bufferingGoal: 25, rebufferingGoal: 1.5, bufferBehind: 45, retryParameters: retry },
+        abr: { defaultBandwidthEstimate: 2500000 }
       });
       updateStatus("Loading DASH through media proxy...");
       await shakaPlayer.load(playbackUrl);
@@ -738,7 +739,7 @@
     }
 
     const loader = $("loader");
-    if (loader) loader.style.background = "#000";
+    if (loader) loader.style.background = "";
 
     if (vUrlParam && (vUrlParam.includes("youtube.com") || vUrlParam.includes("youtu.be"))) {
       loadYouTubeIframe(vUrlParam);
@@ -928,7 +929,8 @@
         bufferingGoal: 30, rebufferingGoal: 2, bufferBehind: 60, jumpLargeGaps: true, safeSeekOffset: 5,
         stallEnabled: true, stallThreshold: 1.5, stallSkip: 0.5, retryParameters: retry,
         failureCallback: () => { if (shakaPlayer) shakaPlayer.retryStreaming(5); }
-      }
+      },
+      abr: { defaultBandwidthEstimate: 2500000 }
     });
 
     video.addEventListener("loadedmetadata", () => updateLiveProgressUI(), { once: true });
@@ -1140,13 +1142,20 @@
         manifest: { disableVideo: false, retryParameters: recordedRetry },
         streaming: {
           bufferingGoal: 25,
-          rebufferingGoal: 3,
+          rebufferingGoal: 1.5,
           bufferBehind: 45,
           jumpLargeGaps: true,
           stallEnabled: true,
           stallThreshold: 2,
           stallSkip: 0.5,
           retryParameters: recordedRetry
+        },
+        abr: {
+          // A smarter cold-start bandwidth guess (2.5mbps instead of Shaka's
+          // conservative default) so ABR begins closer to the right rendition
+          // instead of starting low and stepping up; real measured bandwidth
+          // still overrides this within a second or two either way.
+          defaultBandwidthEstimate: 2500000
         }
       });
 
@@ -1400,11 +1409,20 @@
 
   video.addEventListener("play", () => { startHideTimer(); togglePlayUI(true); });
   video.addEventListener("pause", () => { togglePlayUI(false); showControls(); });
-  video.addEventListener("playing", () => { if ($("loader")) $("loader").style.display = "none"; togglePlayUI(true); });
-  video.addEventListener("canplay", () => { if ($("loader")) $("loader").style.display = "none"; });
+  video.addEventListener("playing", () => {
+    if ($("loader")) $("loader").style.display = "none";
+    if ($("buffer-spinner")) $("buffer-spinner").classList.remove("show");
+    togglePlayUI(true);
+  });
+  video.addEventListener("canplay", () => {
+    if ($("loader")) $("loader").style.display = "none";
+    if ($("buffer-spinner")) $("buffer-spinner").classList.remove("show");
+  });
   video.addEventListener("waiting", () => {
-    const l = $("loader"); if (l) { l.style.background = "transparent"; l.style.display = "flex"; }
-    const st = $("status-text"); if (st) { st.innerText = ""; st.style.display = "none"; }
+    // Mid-playback buffering: show a small non-blocking spinner only,
+    // never the full loader overlay (it used to sit above the controls
+    // and block taps on play/pause/seek while buffering).
+    if ($("buffer-spinner")) $("buffer-spinner").classList.add("show");
   });
 
   if ($("center-play-btn")) $("center-play-btn").addEventListener("click", (e) => { e.stopPropagation(); togglePlay(); showControls(); });
