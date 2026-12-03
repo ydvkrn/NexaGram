@@ -10,7 +10,7 @@
   <link rel="icon" href="/main.ico" type="image/x-icon">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/assets/player-glass.css?v=20261203-2">
+  <link rel="stylesheet" href="/assets/player-glass.css?v=20261203-4">
 
   <!-- Video Player Engine (preserved untouched) -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.3.6/shaka-player.compiled.min.js"></script>
@@ -30,6 +30,8 @@
       <div class="spinner-ring"></div>
       <div class="status-text" id="status-text">Loading...</div>
     </div>
+
+    <div class="buffer-spinner" id="buffer-spinner"></div>
 
     <div class="player-toast" id="player-toast" role="status" aria-live="polite"></div>
 
@@ -213,6 +215,6 @@
       fallbackSlideImg: "https://i.ibb.co/svXfcmJr"
     };
   </script>
-  <script src="/test/live.js?v=20261203-7"></script>
+  <script src="/test/live.js?v=20261203-8"></script>
 </body>
 </html>
