@@ -425,6 +425,9 @@
 
   async function loadContent(filter, append = false) {
     state.contentFilter = filter;
+    const resourceTitle = $('content-resource-title'), resourceDescription = $('content-resource-description');
+    const resourceCopy = ({ NOTES: ['Notes & PDF Library','Find class notes, chapter handouts and reference PDFs in one place.'], DPP_TEST: ['Practice DPP & Tests','Fetch chapter-wise practice sets and test papers to check your preparation.'], DPP_PDF: ['DPP PDF Library','Open and revise downloadable practice sheets for this chapter.'], DPP_VIDEOS: ['DPP Video Solutions','Watch step-by-step explanations for practice questions.'], LECTURE: ['Recorded Lectures','Pick a lesson and start watching directly from its thumbnail.'] })[filter] || ['Your study library','Watch lessons, open class notes and practice with chapter-wise DPPs.'];
+    if (resourceTitle) resourceTitle.textContent = resourceCopy[0]; if (resourceDescription) resourceDescription.textContent = resourceCopy[1];
     if (!append) {
       state.contentPage = 1;
       state.contentSkip = 0;
@@ -573,8 +576,10 @@
     const live = event.target.closest('[data-play-live]');
     if (live) { playLive(Number(live.dataset.playLive)); return; }
     const saveContent = event.target.closest('[data-save-content]'); if (saveContent) { const type = saveContent.dataset.saveType; toggleFavoriteRecord({ favKey: favoriteKey(type, [state.currentBatch?.id, state.currentSubject?.id, state.currentTopic?.id, saveContent.dataset.saveContent]), type, id: saveContent.dataset.saveContent, batchId: state.currentBatch?.id, batchName: state.currentBatch?.name, subjectId: state.currentSubject?.id, subjectName: state.currentSubject?.name, topicId: state.currentTopic?.id, topicName: state.currentTopic?.name, title: saveContent.dataset.saveTitle, subtitle: state.currentBatch?.name + ' · ' + state.currentSubject?.name, url: saveContent.dataset.saveUrl, contentType: type }); return; }
+    const saveContent = event.target.closest('[data-save-content]');
+    if (saveContent) { const type = saveContent.dataset.saveType; toggleFavoriteRecord({ favKey: favoriteKey(type, [state.currentBatch?.id, state.currentSubject?.id, state.currentTopic?.id, saveContent.dataset.saveContent]), type, id: saveContent.dataset.saveContent, batchId: state.currentBatch?.id, batchName: state.currentBatch?.name, subjectId: state.currentSubject?.id, subjectName: state.currentSubject?.name, topicId: state.currentTopic?.id, topicName: state.currentTopic?.name, title: saveContent.dataset.saveTitle, subtitle: state.currentBatch?.name + ' · ' + state.currentSubject?.name, url: saveContent.dataset.saveUrl, contentType: type }); return; }
     const video = event.target.closest('[data-play-recorded]');
-    if (video && !event.target.closest('[data-save-content]')) { playRecorded(video.dataset.playRecorded, video.dataset.itemTitle, video.dataset.videoUrl || ''); return; }
+    if (video) { playRecorded(video.dataset.playRecorded, video.dataset.itemTitle, video.dataset.videoUrl || ''); return; }
     const pdf = event.target.closest('[data-open-pdf]'); if (pdf) { openPdfViewer(pdf.dataset.openPdf, pdf.dataset.pdfTitle); return; }
     const openFav = event.target.closest('[data-open-favorite-course]'); if (openFav) { openFavoriteCourse(openFav.dataset.openFavoriteCourse); return; }
     const openFavItem = event.target.closest('[data-open-favorite-item]'); if (openFavItem) { openFavoriteItem(openFavItem.dataset.openFavoriteItem); return; }
@@ -595,6 +600,7 @@
   }
 
   document.addEventListener('click', handleClick);
+  document.addEventListener('keydown', (event) => { const card = event.target.closest('.content-item.is-playable[data-play-recorded]'); if (card && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); playRecorded(card.dataset.playRecorded, card.dataset.itemTitle, card.dataset.videoUrl || ''); } });
   document.querySelectorAll('[data-course-filter]').forEach((button) => button.addEventListener('click', () => { document.querySelectorAll('[data-course-filter]').forEach((item) => item.classList.toggle('active', item === button)); renderCourses(); }));
   if (storage) storage.onSync((message) => { if (message?.type === 'favorites' || message?.type === 'history') refreshPersonalLibrary(); });
   $('global-search').addEventListener('input', (event) => filterCatalog(event.target.value));
