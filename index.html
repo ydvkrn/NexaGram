@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" data-theme="obsidian">
+<html lang="en" data-theme="white-purple">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#070a12">
+  <meta name="theme-color" content="#f7f4ff">
   <meta name="description" content="MSM Study — premium focused learning platform.">
   <title>MSM Study | Learning Platform</title>
   <link rel="icon" href="/main.ico" type="image/x-icon">
@@ -11,16 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/assets/liquid-glass.css?v=20261203-3">
-  <script>
-    (function () {
-      try {
-        var raw = localStorage.getItem('msm_study_prefs_v1');
-        var theme = raw ? (JSON.parse(raw).theme || 'obsidian') : 'obsidian';
-        document.documentElement.setAttribute('data-theme', theme === 'pearl' ? 'pearl' : 'obsidian');
-      } catch (_) {}
-    })();
-  </script>
+  <link rel="stylesheet" href="/assets/liquid-glass.css?v=20261203-wp1">
 </head>
 <body>
   <div class="ambient-stage" aria-hidden="true">
@@ -58,10 +49,10 @@
       </nav>
 
       <div class="side-bottom">
-        <button class="theme-toggle-btn" id="theme-toggle" type="button" aria-label="Switch color theme">
-          <span id="theme-toggle-icon" aria-hidden="true"><i class="fas fa-sun"></i></span>
-          <span id="theme-toggle-label">Pearl Light Glass</span>
-        </button>
+        <div class="side-pill-tag">
+          <i class="fas fa-sparkles" aria-hidden="true"></i>
+          <span>S.A.G.E Study Studio</span>
+        </div>
       </div>
     </aside>
 
@@ -76,48 +67,47 @@
             <span aria-hidden="true"><i class="fas fa-magnifying-glass"></i></span>
             <input id="global-search" type="search" placeholder="Search courses, favorites, history…" autocomplete="off">
           </label>
-          <button class="icon-pill-btn" id="top-theme-toggle" type="button" title="Switch theme" aria-label="Switch theme"><i class="fas fa-circle-half-stroke"></i></button>
         </div>
       </header>
 
       <div class="content">
         <section class="section-view active" id="view-home">
-          <div class="hero glass-sheen">
+          <div class="hero">
             <div class="hero-copy">
-              <div class="eyebrow">Focused Learning Workspace</div>
+              <div class="eyebrow"><i class="fas fa-bolt" aria-hidden="true"></i> Focused Learning Workspace</div>
               <h1>Learn with clarity and momentum.</h1>
               <p>Your courses, live classes, chapter lectures, notes, and practice DPPs — organized in one fast, distraction-free studio.</p>
               <div class="hero-actions">
-                <button class="btn btn-light" id="hero-courses" type="button">Explore Courses →</button>
-                <button class="btn btn-glass" id="hero-refresh" type="button">↻ Refresh Catalogue</button>
+                <button class="btn btn-primary" id="hero-courses" type="button">Explore Courses <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+                <button class="btn btn-glass" id="hero-refresh" type="button"><i class="fas fa-rotate" aria-hidden="true"></i> Refresh Catalogue</button>
               </div>
             </div>
             <div class="hero-resume-card hidden" id="hero-resume-card">
-              <div class="hero-resume-label">Pick Up Where You Left Off</div>
+              <div class="hero-resume-label"><i class="fas fa-play-circle" aria-hidden="true"></i> Pick Up Where You Left Off</div>
               <h3 class="hero-resume-title" id="hero-resume-title">Lecture</h3>
               <div class="hero-resume-meta" id="hero-resume-meta">00:00</div>
-              <div class="progress-bar-track" style="margin-bottom:12px;">
+              <div class="progress-bar-track" style="margin-bottom:14px;">
                 <div class="progress-bar-fill" id="hero-resume-bar" style="width:0%"></div>
               </div>
-              <button class="btn btn-primary" id="hero-resume-btn" type="button" style="width:100%">▶ Resume Lecture</button>
+              <button class="btn btn-primary" id="hero-resume-btn" type="button" style="width:100%"><i class="fas fa-play" aria-hidden="true"></i> Resume Lecture</button>
             </div>
           </div>
 
           <div class="stats">
             <div class="stat glass-sheen">
-              <div class="stat-icon" aria-hidden="true">▦</div>
+              <div class="stat-icon" aria-hidden="true"><i class="fas fa-layer-group"></i></div>
               <div><strong id="stat-courses">—</strong><small>Courses Available</small></div>
             </div>
             <div class="stat glass-sheen">
-              <div class="stat-icon" aria-hidden="true">◉</div>
+              <div class="stat-icon" aria-hidden="true"><i class="fas fa-tower-broadcast"></i></div>
               <div><strong id="stat-live">—</strong><small>Live / Scheduled Today</small></div>
             </div>
             <div class="stat glass-sheen">
-              <div class="stat-icon" aria-hidden="true">★</div>
+              <div class="stat-icon" aria-hidden="true"><i class="fas fa-star"></i></div>
               <div><strong id="stat-favorites">0</strong><small>Saved Favorites</small></div>
             </div>
             <div class="stat glass-sheen">
-              <div class="stat-icon" aria-hidden="true">✓</div>
+              <div class="stat-icon" aria-hidden="true"><i class="fas fa-circle-check"></i></div>
               <div><strong id="stat-completed">0</strong><small>Lectures Completed</small></div>
             </div>
           </div>
@@ -151,12 +141,12 @@
         <section class="section-view" id="view-courses">
           <div class="section-head" style="margin-top:0">
             <div><h2>My Courses</h2><p>Browse, filter, bookmark, and open your learning batches.</p></div>
-            <button class="btn btn-surface" id="courses-refresh" type="button">↻ Refresh</button>
+            <button class="btn btn-surface" id="courses-refresh" type="button"><i class="fas fa-rotate" aria-hidden="true"></i> Refresh</button>
           </div>
           <div class="toolbar">
             <div class="filter-chips" id="course-filter-chips">
               <button class="chip active" data-course-filter="all" type="button">All Courses</button>
-              <button class="chip" data-course-filter="favorites" type="button">★ Favorited</button>
+              <button class="chip" data-course-filter="favorites" type="button"><i class="fas fa-star" aria-hidden="true"></i> Favorited</button>
               <button class="chip" data-course-filter="inprogress" type="button">In Progress</button>
             </div>
             <select id="course-sort" class="glass-select" aria-label="Sort courses">
@@ -182,7 +172,7 @@
             <div><h2>Live Classes</h2><p>Today’s live and replay schedule for the selected course.</p></div>
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
               <select id="live-course-select" class="glass-select" aria-label="Select course for live schedule"></select>
-              <button class="btn btn-surface" id="live-refresh" type="button">↻ Refresh</button>
+              <button class="btn btn-surface" id="live-refresh" type="button"><i class="fas fa-rotate" aria-hidden="true"></i> Refresh</button>
             </div>
           </div>
           <div id="live-page-list" class="panel">
@@ -215,7 +205,7 @@
             <div class="filter-chips" id="history-filter-chips">
               <button class="chip active" data-history-filter="all" type="button">All Watched</button>
               <button class="chip" data-history-filter="inprogress" type="button">In Progress</button>
-              <button class="chip" data-history-filter="completed" type="button">✓ Completed</button>
+              <button class="chip" data-history-filter="completed" type="button"><i class="fas fa-check" aria-hidden="true"></i> Completed</button>
             </div>
           </div>
           <div id="history-list" class="content-list"></div>
@@ -223,7 +213,7 @@
 
         <section class="section-view" id="view-course">
           <div class="back-row">
-            <button class="back-btn" data-back="courses" type="button" aria-label="Back to courses">←</button>
+            <button class="back-btn" data-back="courses" type="button" aria-label="Back to courses"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
             <div>
               <h1 class="page-title" id="course-title">Course</h1>
               <p class="page-subtitle" id="course-subtitle">Course workspace</p>
@@ -261,7 +251,7 @@
 
         <section class="section-view" id="view-chapters">
           <div class="back-row">
-            <button class="back-btn" data-back="course" type="button" aria-label="Back to subjects">←</button>
+            <button class="back-btn" data-back="course" type="button" aria-label="Back to subjects"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
             <div style="flex:1;min-width:0;">
               <h1 class="page-title" id="subject-title">Subject</h1>
               <p class="page-subtitle" id="subject-subtitle">Select a chapter or unit</p>
@@ -272,7 +262,7 @@
             <div class="panel-head">
               <h3 class="panel-title">Chapters &amp; Units</h3>
               <label class="searchbox" style="width:min(260px,100%);height:36px;">
-                <span aria-hidden="true">⌕</span>
+                <span aria-hidden="true"><i class="fas fa-magnifying-glass"></i></span>
                 <input id="chapter-search" type="search" placeholder="Filter chapters…" autocomplete="off">
               </label>
             </div>
@@ -284,7 +274,7 @@
 
         <section class="section-view" id="view-content">
           <div class="back-row">
-            <button class="back-btn" data-back="chapters" type="button" aria-label="Back to chapters">←</button>
+            <button class="back-btn" data-back="chapters" type="button" aria-label="Back to chapters"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
             <div style="flex:1;min-width:0;">
               <h1 class="page-title" id="topic-title">Chapter</h1>
               <p class="page-subtitle" id="topic-subtitle">Lectures, notes, PDFs and practice material</p>
@@ -302,7 +292,7 @@
                 <button class="tab" data-filter="DPP_VIDEOS" type="button">DPP Videos</button>
               </div>
               <label class="searchbox" style="width:min(240px,100%);height:36px;">
-                <span aria-hidden="true">⌕</span>
+                <span aria-hidden="true"><i class="fas fa-magnifying-glass"></i></span>
                 <input id="content-search" type="search" placeholder="Filter items…" autocomplete="off">
               </label>
             </div>
@@ -329,11 +319,11 @@
     </main>
 
     <nav class="mobile-nav" aria-label="Mobile navigation">
-      <button class="active" data-nav="home" type="button"><span>⌂</span>Home</button>
-      <button data-nav="courses" type="button"><span>▦</span>Courses</button>
-      <button data-nav="continue" type="button"><span>▶</span>Resume</button>
-      <button data-nav="favorites" type="button"><span>★</span>Saved</button>
-      <button data-nav="live" type="button"><span>◉</span>Live</button>
+      <button class="active" data-nav="home" type="button"><span><i class="fas fa-house"></i></span>Home</button>
+      <button data-nav="courses" type="button"><span><i class="fas fa-layer-group"></i></span>Courses</button>
+      <button data-nav="continue" type="button"><span><i class="fas fa-play"></i></span>Resume</button>
+      <button data-nav="favorites" type="button"><span><i class="fas fa-star"></i></span>Saved</button>
+      <button data-nav="live" type="button"><span><i class="fas fa-tower-broadcast"></i></span>Live</button>
     </nav>
   </div>
 
