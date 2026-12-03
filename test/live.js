@@ -74,6 +74,7 @@
   let liveUiTimer = null;
   let stallWatchdogTimer = null;
   let globalStartTimeUnix = null;
+  let liveStartedAtMs = 0;
   let availableQualities = [];
   const store = window.MSMStorage || null;
   const prefs = store ? store.getPrefs() : { skipSeconds: 10, resumeEnabled: true, gesturesEnabled: true, defaultSpeed: 1, playerTheme: "obsidian" };
@@ -1039,6 +1040,7 @@
       if (sch && sch.startTime) startParam = Math.floor(new Date(sch.startTime).getTime() / 1000).toString();
     }
     globalStartTimeUnix = startParam ? parseInt(startParam, 10) : null;
+    liveStartedAtMs = globalStartTimeUnix ? globalStartTimeUnix * 1000 : Date.now();
 
     const cleanSig = extractCleanLiveSignature("", signedUrl);
     liveAwsSignature = cleanSig;
@@ -1367,7 +1369,7 @@
     if (isDragging || mode !== "live") return;
     const elapsedEl = $("duration-time");
     if (elapsedEl) {
-      const startMs = Number(globalStartTimeUnix) > 0 ? Number(globalStartTimeUnix) * 1000 : 0;
+      const startMs = Number(globalStartTimeUnix) > 0 ? Number(globalStartTimeUnix) * 1000 : liveStartedAtMs;
       const elapsed = startMs ? Math.max(0, Math.floor((Date.now() - startMs) / 1000)) : 0;
       elapsedEl.textContent = formatTimeNum(elapsed);
       elapsedEl.setAttribute("aria-label", "Live class elapsed time " + formatTimeNum(elapsed));
