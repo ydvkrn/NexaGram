@@ -1055,6 +1055,7 @@
       video.src = finalUrl;
       if ($("loader")) $("loader").style.display = "none";
       video.play().catch(() => togglePlayUI(false));
+      startLiveTimersAndWatchdog();
       return;
     }
 
@@ -1116,6 +1117,7 @@
     });
 
     video.addEventListener("loadedmetadata", () => updateLiveProgressUI(), { once: true });
+    video.addEventListener("durationchange", updateLiveProgressUI);
     updateStatus("Buffering...");
     await shakaPlayer.load(finalUrl);
     if ($("loader")) $("loader").style.display = "none";
@@ -1362,7 +1364,15 @@
 
   /* ---------- LIVE PROGRESS UI ---------- */
   function updateLiveProgressUI() {
-    if (isDragging || mode !== "live" || !shakaPlayer || !shakaPlayer.isLive) return;
+    if (isDragging || mode !== "live") return;
+    const elapsedEl = $("duration-time");
+    if (elapsedEl) {
+      const startMs = Number(globalStartTimeUnix) > 0 ? Number(globalStartTimeUnix) * 1000 : 0;
+      const elapsed = startMs ? Math.max(0, Math.floor((Date.now() - startMs) / 1000)) : 0;
+      elapsedEl.textContent = formatTimeNum(elapsed);
+      elapsedEl.setAttribute("aria-label", "Live class elapsed time " + formatTimeNum(elapsed));
+    }
+    if (!shakaPlayer || !shakaPlayer.isLive) return;
     try {
       if (!shakaPlayer.isLive()) return;
       const r = shakaPlayer.seekRange();
