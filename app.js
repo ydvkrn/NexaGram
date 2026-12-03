@@ -5,7 +5,8 @@
   const state = {
     batches: [], filtered: [], currentBatch: null, batchDetails: null,
     subjects: [], currentSubject: null, chapters: [], currentTopic: null,
-    contentFilter: 'ALL', contentPage: 1, contentSkip: 0, contentSeen: new Set(), isLoading: false, todayClasses: []
+    contentFilter: 'ALL', contentPage: 1, contentSkip: 0, contentSeen: new Set(), isLoading: false, todayClasses: [],
+    catalogPage: 1, catalogHasMore: false, catalogLoading: false, catalogQuery: '', catalogSort: 'az', catalogAbort: null
   };
 
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -67,38 +68,95 @@
     };
   }
 
-  async function loadCatalog() {
-    $('home-course-grid').innerHTML = '<div class="loading-state" style="grid-column:1/-1">Loading course catalogue…</div>';
-    $('all-course-grid').innerHTML = '<div class="loading-state" style="grid-column:1/-1">Loading course catalogue…</div>';
-    const sources = [
-      { url: '/data/allbatches.json', name: 'allbatches' },
-      { url: '/data/batcha.json', name: 'batcha' },
-      { url: '/api/batches', name: 'api' }
-    ];
-    const results = await Promise.allSettled(sources.map((s) => safeJson(s.url)));
-    const map = new Map();
-    let successfulSources = 0;
-    results.forEach((result, index) => {
-      if (result.status !== 'fulfilled') return;
-      successfulSources += 1;
-      extractArray(result.value).forEach((item) => {
-        const batch = normalizeBatch(item, sources[index].name);
-        if (batch && !map.has(batch.id)) map.set(batch.id, batch);
-      });
-    });
-    state.batches = [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
-    state.filtered = [...state.batches];
-    $('stat-courses').textContent = String(state.batches.length);
-    renderCourses();
-    if (!state.batches.length) {
-      const missing = results.map((r, i) => r.status === 'rejected' ? `${sources[i].url}: ${r.reason.message}` : null).filter(Boolean);
-      const message = successfulSources
-        ? 'The catalog files responded, but they contained no course items.'
-        : 'No course catalog endpoint is available in this project yet. Add /data/allbatches.json or /data/batcha.json, or deploy /api/batches.';
-      const detail = missing.length ? `<div class="muted" style="font-size:10px;margin-top:9px">${escapeHtml(missing.join(' · '))}</div>` : '';
-      $('home-course-grid').innerHTML = `<div class="empty-state" style="grid-column:1/-1">${escapeHtml(message)}${detail}</div>`;
-      $('all-course-grid').innerHTML = $('home-course-grid').innerHTML;
+  async function loadCatalog({ reset = true, query = state.catalogQuery, sort = state.catalogSort } = {}) {
+    if (state.catalogLoading) {
+      if (!reset) return;
+      try { state.catalogAbort?.abort(); } catch (_) {}
+      state.catalogLoading = false;
     }
+    if (reset) {
+      state.catalogPage = 1;
+      state.catalogHasMore = false;
+      state.catalogQuery = String(query || '').trim();
+      state.catalogSort = sort || 'az';
+      state.batches = [];
+      state.filtered = [];
+      $('home-course-grid').innerHTML = '<div class="loading-state" style="grid-column:1/-1">Loading course catalogue…</div>';
+      $('all-course-grid').innerHTML = '<div class="loading-state" style="grid-column:1/-1">Loading course catalogue…</div>';
+    }
+    if (!state.catalogHasMore && !reset && state.catalogPage > 1) return;
+
+    state.catalogLoading = true;
+    const controller = new AbortController();
+    state.catalogAbort = controller;
+    const page = reset ? 1 : state.catalogPage;
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: '40',
+      sort: state.catalogSort
+    });
+    if (state.catalogQuery) params.set('q', state.catalogQuery);
+
+    const more = $('catalog-more');
+    if (more) {
+      more.disabled = true;
+      more.textContent = page === 1 ? 'Loading courses…' : 'Loading more…';
+      more.classList.remove('hidden');
+    }
+
+    try {
+      const response = await fetch('/api/catalog?' + params.toString(), {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: { Accept: 'application/json' }
+      });
+      if (!response.ok) throw new Error('Catalogue request failed (HTTP ' + response.status + ')');
+      const payload = await response.json();
+      if (controller.signal.aborted) return;
+      const rawItems = Array.isArray(payload?.items) ? payload.items : extractArray(payload);
+      const seen = new Set(state.batches.map((item) => item.id));
+      const incoming = rawItems.map((item) => normalizeBatch(item, 'catalog')).filter((item) => {
+        if (!item || seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      });
+      state.batches = reset ? incoming : state.batches.concat(incoming);
+      state.filtered = state.batches;
+      state.catalogPage = Number(payload?.nextPage || (page + 1));
+      state.catalogHasMore = Boolean(payload?.hasMore);
+      $('stat-courses').textContent = Number.isFinite(Number(payload?.total)) ? Number(payload.total).toLocaleString() : '13,000+';
+      renderCourses();
+      if (reset && !incoming.length) {
+        const message = state.catalogQuery ? 'No courses match this search.' : 'The catalogue is empty or unavailable.';
+        $('home-course-grid').innerHTML = '<div class="empty-state" style="grid-column:1/-1">' + escapeHtml(message) + '</div>';
+        $('all-course-grid').innerHTML = $('home-course-grid').innerHTML;
+      }
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      if (reset) {
+        const message = error.message + '. Check the /api/catalog Pages Function and upstream catalogue.';
+        $('home-course-grid').innerHTML = '<div class="error-state" style="grid-column:1/-1">' + escapeHtml(message) + '</div>';
+        $('all-course-grid').innerHTML = $('home-course-grid').innerHTML;
+      } else {
+        showToast('Could not load more courses: ' + error.message);
+      }
+      state.catalogHasMore = false;
+    } finally {
+      if (state.catalogAbort === controller) {
+        state.catalogAbort = null;
+        state.catalogLoading = false;
+      }
+      if (more && state.catalogAbort === null) {
+        more.disabled = false;
+        more.textContent = state.catalogHasMore ? 'Load 40 more courses' : 'All courses loaded';
+        more.classList.toggle('hidden', !state.catalogHasMore);
+      }
+    }
+  }
+
+  function loadMoreCatalog() {
+    if (!state.catalogLoading && state.catalogHasMore) loadCatalog({ reset: false });
   }
 
   function renderCourses() {
@@ -114,12 +172,19 @@
     }).join('');
     $('home-course-grid').innerHTML = state.filtered.slice(0, 6).length ? makeCards(state.filtered.slice(0, 6)) : '<div class="empty-state" style="grid-column:1/-1">No matching courses found.</div>';
     $('all-course-grid').innerHTML = state.filtered.length ? makeCards(state.filtered) : '<div class="empty-state" style="grid-column:1/-1">No matching courses found.</div>';
+    const more = $('catalog-more');
+    if (more) {
+      more.classList.toggle('hidden', !state.catalogHasMore);
+      more.disabled = state.catalogLoading;
+      more.textContent = state.catalogLoading ? 'Loading…' : (state.catalogHasMore ? 'Load 40 more courses' : 'All courses loaded');
+    }
   }
 
+  let catalogSearchTimer = null;
   function filterCatalog(query) {
-    const q = String(query || '').trim().toLowerCase();
-    state.filtered = !q ? [...state.batches] : state.batches.filter((b) => b.name.toLowerCase().includes(q) || b.id.toLowerCase().includes(q));
-    renderCourses();
+    const q = String(query || '').trim();
+    clearTimeout(catalogSearchTimer);
+    catalogSearchTimer = setTimeout(() => loadCatalog({ reset: true, query: q }), 220);
   }
 
   function setPanelMessage(target, text, error = false) {
@@ -431,8 +496,10 @@
   $('hero-courses').addEventListener('click', () => setView('courses'));
   $('view-all-courses').addEventListener('click', () => setView('courses'));
   $('empty-courses').addEventListener('click', () => setView('courses'));
-  $('hero-refresh').addEventListener('click', () => loadCatalog().then(() => showToast('Course catalogue refreshed.')));
-  $('courses-refresh').addEventListener('click', () => loadCatalog().then(() => showToast('Course catalogue refreshed.')));
+  $('hero-refresh').addEventListener('click', () => loadCatalog({ reset: true }).then(() => showToast('Course catalogue refreshed.')));
+  $('courses-refresh').addEventListener('click', () => loadCatalog({ reset: true }).then(() => showToast('Course catalogue refreshed.')));
+  $('catalog-more')?.addEventListener('click', loadMoreCatalog);
+  $('course-sort')?.addEventListener('change', (event) => loadCatalog({ reset: true, sort: event.target.value }));
   $('live-refresh').addEventListener('click', () => state.currentBatch ? loadTodayClasses().then(() => showToast('Schedule refreshed.')) : showToast('Open a course first.'));
   $('content-more').addEventListener('click', () => loadContent(state.contentFilter, true));
   $('mobile-menu').addEventListener('click', () => $('sidebar').classList.toggle('open'));
