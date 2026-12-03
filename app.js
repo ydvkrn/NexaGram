@@ -492,8 +492,10 @@
       if (id && state.contentSeen.has(String(id))) return '';
       if (id) state.contentSeen.add(String(id));
       const title = item?.name || item?.topic || item?.title || `${type} ${index + 1}`;
-      const isVideo = type === 'LECTURE' || type === 'DPP_VIDEOS' || type === 'BATCH_SCHEDULE_VIDEO' || item?.isVideoLecture || item?.videoDetails?.videoUrl || item?.url;
-      const streamCandidate = item?.videoDetails?.videoUrl || item?.videoDetails?.video_url || item?.videoDetails?.url || item?.videoUrl || item?.video_url || (isVideo ? item?.url : '');
+      const directUrl = typeof item?.url === 'string' ? item.url : '';
+      const urlLooksVideo = /\.(m3u8|mpd|mp4|m4v)(?:[?#]|$)/i.test(directUrl);
+      const isVideo = type === 'LECTURE' || type === 'DPP_VIDEOS' || type === 'BATCH_SCHEDULE_VIDEO' || item?.isVideoLecture || item?.videoDetails?.videoUrl || item?.videoDetails?.video_url || item?.videoUrl || item?.video_url || urlLooksVideo;
+      const streamCandidate = item?.videoDetails?.videoUrl || item?.videoDetails?.video_url || item?.videoDetails?.url || item?.videoUrl || item?.video_url || (isVideo ? directUrl : '');
       const streamUrl = typeof streamCandidate === 'string' && (streamCandidate.startsWith('https://') || streamCandidate.startsWith('http://')) ? streamCandidate : '';
       const attachment = item?.attachment || item?.attachmentIds?.[0] || item?.attachments?.[0] || item?.homeworkIds?.[0]?.attachmentIds?.[0];
       const pdf = item?.url || item?.pdfUrl || item?.fileUrl || (attachment?.baseUrl && attachment?.key ? attachment.baseUrl + attachment.key : '');
