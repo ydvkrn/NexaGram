@@ -216,7 +216,7 @@
     } catch (error) {
       state.subjects = [];
       $('stat-subjects').textContent = '—';
-      setPanelMessage('subject-list', `${error.message}. The /api/data backend route is not available in the supplied project, so live subject data cannot load yet.`, true);
+      setPanelMessage('subject-list', `${error.message}. The course details request failed. Check the Worker response and try again.`, true);
     }
   }
 
@@ -446,7 +446,7 @@
       if (nodes.length >= 20 && added > 0) $('content-more-wrap').classList.remove('hidden');
       if (!nodes.length || added === 0 || nodes.length < 20) $('content-more-wrap').classList.add('hidden');
     } catch (error) {
-      if (!append) setPanelMessage('content-list', `${error.message}. Content endpoints are called through /api/data; that backend route is not included in the supplied Functions folder.`, true);
+      if (!append) setPanelMessage('content-list', `${error.message}. The content request failed. Check the Worker response and try again.`, true);
       else showToast(`Could not load the next page: ${error.message}`);
     } finally {
       $('content-more').disabled = false;
