@@ -1749,26 +1749,43 @@
 
   /* ---------- NOTES / SLIDES / COMMENTS (needs global ParchamCore from core.js) ---------- */
   async function loadNotesData() {
-    if (!batchId || !schId || !subjectId) return;
+    if (!batchId || !schId || !subjectId || notesPdfUrl) return;
     try {
       if (typeof window.ParchamCore !== "function") return;
       const res = await window.ParchamCore("pw_sch_cntnt", { batchId, subjectId, skip: 0, limit: 100, contentType: "ALL", tagId: "" });
-      if (res && res.data) {
-        const match = res.data.find((item) => {
-          const d = item.data || item;
-          return item._id === schId || d._id === schId || d.scheduleId?.id === schId || d.videoDetails?.id === schId;
-        });
-        if (match) {
-          const d = match.data || match;
-          const hw = d.homeworkIds?.[0]?.attachmentIds?.[0];
-          if (hw) {
-            notesPdfUrl = (hw.baseUrl || "https://static.pw.live/") + (hw.key || "");
-            const btn = $("menu-notes-btn");
-            if (btn) { btn.style.display = "flex"; btn.onclick = () => { closePanels(null, true); window.open(notesPdfUrl, "_blank"); }; }
-          }
-        }
+      const rows = Array.isArray(res?.data) ? res.data : (Array.isArray(res?.data?.data) ? res.data.data : []);
+      const match = rows.find((entry) => {
+        const d = entry?.data || entry;
+        return String(entry?._id || "") === String(schId) ||
+          String(d?._id || "") === String(schId) ||
+          String(d?.scheduleId?._id || d?.scheduleId?.id || d?.scheduleId || "") === String(schId) ||
+          String(d?.videoDetails?._id || d?.videoDetails?.id || "") === String(schId);
+      });
+      if (!match) return;
+      const d = match.data || match;
+      const candidates = [
+        ...(Array.isArray(d.homeworkIds) ? d.homeworkIds.flatMap((x) => x?.attachmentIds || []) : []),
+        ...(Array.isArray(d.attachmentIds) ? d.attachmentIds : []),
+        ...(Array.isArray(d.attachments) ? d.attachments : []),
+        d.attachment, d.pdf, d.notes
+      ].filter(Boolean);
+      const file = candidates.find((x) => x && (x.key || x.url || x.fileUrl || x.baseUrl));
+      if (!file) return;
+      notesPdfUrl = file.url || file.fileUrl || ((file.baseUrl || "https://static.pw.live/") + (file.key || ""));
+      if (!/^https?:\/\//i.test(notesPdfUrl)) return;
+      const btn = $("menu-notes-btn");
+      if (btn) {
+        btn.style.display = "flex";
+        btn.onclick = () => {
+          closePanels(null, true);
+          const modal = $("notes-pdf-modal"), frame = $("notes-pdf-frame");
+          if (modal && frame) { frame.src = notesPdfUrl; modal.classList.add("active"); }
+          else window.open(notesPdfUrl, "_blank", "noopener");
+        };
       }
-    } catch (_) {}
+    } catch (error) {
+      console.warn("[MSM Player] Notes lookup failed:", error);
+    }
   }
 
   async function loadSlides() {
